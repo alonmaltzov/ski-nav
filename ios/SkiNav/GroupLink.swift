@@ -3,7 +3,8 @@ import Foundation
 /// Shares this phone's position with the trip group, natively, so it keeps going with the phone locked
 /// in a pocket (the web page can't). The page tells us the server, our member secret and whether sharing
 /// is on (bridge command "group"); SkiDay hands us each GPS update while tracking.
-/// Only while tracking, at most every 30 s, never after 6 pm, and nothing when sharing is off.
+/// Only while tracking, never after 6 pm, and nothing when sharing is off. Every 30 s on a run, every 45 s on a
+/// lift, every 3 minutes while standing still (friends' dots turn "old" after 5 minutes without news).
 final class GroupLink {
     static let shared = GroupLink()
 
@@ -15,6 +16,7 @@ final class GroupLink {
     private var sharing: Bool
     private var stopHour: Int
     private var lastPost = Date.distantPast
+    private var lastSent: [Double]?
     private var inFlight = false
 
     private init() {
@@ -45,11 +47,13 @@ final class GroupLink {
     func maybePost(lat: Double, lon: Double, acc: Double, speedMps: Double, onLift: Bool, run: String?, km: Double) {
         lock.lock()
         let now = Date()
-        guard !secret.isEmpty, sharing, !url.isEmpty, !inFlight, now.timeIntervalSince(lastPost) >= 30,
+        let still = speedMps < 0.5 && !onLift && (lastSent.map { SkiEngine.hav($0, [lat, lon]) < 25 } ?? false)
+        let gap: TimeInterval = still ? 180 : (onLift ? 45 : 30)
+        guard !secret.isEmpty, sharing, !url.isEmpty, !inFlight, now.timeIntervalSince(lastPost) >= gap,
               Calendar.current.component(.hour, from: now) < stopHour,
               let endpoint = URL(string: url.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/rest/v1/rpc/post_position")
         else { lock.unlock(); return }
-        lastPost = now; inFlight = true
+        lastPost = now; inFlight = true; lastSent = [lat, lon]
         let (k, s) = (key, secret)
         lock.unlock()
 

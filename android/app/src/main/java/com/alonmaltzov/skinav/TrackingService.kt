@@ -9,6 +9,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -28,6 +29,7 @@ import java.util.Locale
 class TrackingService : Service() {
     private val client by lazy { LocationServices.getFusedLocationProviderClient(this) }
     private var lastNotif = 0L
+    private val power by lazy { getSystemService(PowerManager::class.java) }
 
     private val callback = object : LocationCallback() {
         override fun onLocationResult(r: LocationResult) {
@@ -36,8 +38,9 @@ class TrackingService : Service() {
             Track.add(locs)
             locs.forEach { Games.onFix(this@TrackingService, it) }
             locs.lastOrNull { it.accuracy <= 100 }?.let { GroupLink.maybePost(it, Track.distM / 1000) }
+            // the notification: every 5 s while the screen is on, every 20 s in a pocket (it was every 5 s all day)
             val now = System.currentTimeMillis()
-            if (now - lastNotif > 5000) { lastNotif = now; NotificationManagerCompat.from(this@TrackingService).notifySafe(NOTIF_ID, build()) }
+            if (now - lastNotif > (if (power.isInteractive) 5000 else 20_000)) { lastNotif = now; NotificationManagerCompat.from(this@TrackingService).notifySafe(NOTIF_ID, build()) }
             Track.onFixes?.invoke()
         }
     }
@@ -54,7 +57,7 @@ class TrackingService : Service() {
             Log.e("SkiNav", "could not start tracking in the foreground", e); stopSelf(); return START_NOT_STICKY
         }
         val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000)
-            .setMinUpdateIntervalMillis(500)
+            .setMinUpdateIntervalMillis(1000)   // one fix a second is what the page and the games use; it allowed two
             .setMinUpdateDistanceMeters(0f)
             .setWaitForAccurateLocation(false)
             .build()

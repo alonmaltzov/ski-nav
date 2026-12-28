@@ -44,7 +44,8 @@ final class SkiSession: NSObject, ObservableObject {
     @Published var verticalM: Double = 0
     @Published var onLift = false
     @Published var gpsOK = false
-    @Published var elapsed: TimeInterval = 0
+    /// When the watch's own workout started (the Controls page shows the running time from this).
+    @Published private(set) var startedAt: Date?
     @Published var message: String?
 
     // plan
@@ -71,8 +72,6 @@ final class SkiSession: NSObject, ObservableObject {
     private var builder: HKLiveWorkoutBuilder?
     private let location = CLLocationManager()
     private let engine = SkiEngine()
-    private var startDate: Date?
-    private var timer: Timer?
 
     override init() {
         super.init()
@@ -174,15 +173,9 @@ final class SkiSession: NSObject, ObservableObject {
             // without HealthKit the watch still tracks, but only while the screen is on
             message = "Workout not allowed: tracking only while the screen is on."
         }
-        startDate = Date()
+        startedAt = Date()
         running = true
         location.startUpdatingLocation()
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, let s = self.startDate else { return }
-                self.elapsed = Date().timeIntervalSince(s)
-            }
-        }
     }
 
     func startFromPhone() {
@@ -202,7 +195,7 @@ final class SkiSession: NSObject, ObservableObject {
         startedByPhone = false
         running = false
         location.stopUpdatingLocation()
-        timer?.invalidate(); timer = nil
+        startedAt = nil
         session?.end()
         let b = builder
         b?.endCollection(withEnd: Date()) { _, _ in
@@ -217,13 +210,20 @@ final class SkiSession: NSObject, ObservableObject {
 
     private var lastFaceReload = Date.distantPast
     private var lastFaceKey = ""
+    private var lastFaceSave = Date.distantPast
+    private var lastFaceQuick = ""
 
     /// Save what the complication shows and ask watchOS to redraw it: right away when the mode, lift or step
     /// changes, otherwise at most once a minute (watchOS gives an app in a workout plenty of refreshes for that).
     func publishFace(force: Bool = false) {
         if SkiSession.demoScreen != nil { return }
-        var f = SkiFace.load()
         let now = Date()
+        // this runs on every GPS fix: read and write the shared store only when the mode changed, or every 15 s
+        let g0 = glance
+        let quick = "\(g0 != nil)\(g0?.onLift ?? false)\(current)\(plan?.day ?? 0)"
+        if !force && quick == lastFaceQuick && now.timeIntervalSince(lastFaceSave) < 15 { return }
+        lastFaceQuick = quick; lastFaceSave = now
+        var f = SkiFace.load()
         let key = SkiFace.key(now)
         if f.dayKey != key { f = SkiFace(); f.dayKey = key }
         if let p = plan {
@@ -308,7 +308,7 @@ final class SkiSession: NSObject, ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 if !self.gotPlan { self.askForPlan() }
-                else if !self.running && Date().timeIntervalSince(self.phoneAt) > 6 { self.askForLive() }
+                else if !self.running && Date().timeIntervalSince(self.phoneAt) > 3 { self.askForLive() }
             }
         }
     }

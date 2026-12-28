@@ -2,7 +2,6 @@ package com.alonmaltzov.skinav
 
 import android.location.Location
 import android.util.Log
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
@@ -15,7 +14,7 @@ import java.util.Locale
  */
 object Track {
     @Volatile var tracking = false
-    private val pending = ArrayList<JSONObject>()
+    private val pending = ArrayList<String>()   // one compact JSON line per fix (a day in a pocket is ~25,000 of them)
     var distM = 0.0; private set
     var speedMps = 0.0; private set
     var maxMps = 0.0; private set
@@ -29,7 +28,7 @@ object Track {
     }
 
     private var savedThisRun = 0
-    fun end() { tracking = false; speedMps = 0.0; Log.i("SkiNav", "day log: $savedThisRun fixes saved this run") }
+    fun end() { tracking = false; speedMps = 0.0; flushLog(); Log.i("SkiNav", "day log: $savedThisRun fixes saved this run") }
 
     fun fixJson(l: Location): JSONObject = JSONObject().apply {
         put("lat", l.latitude); put("lon", l.longitude)
@@ -41,7 +40,7 @@ object Track {
     }
 
     fun add(locs: List<Location>) {
-        val js = locs.map { fixJson(it) }
+        val js = locs.map { fixJson(it).toString() }
         synchronized(pending) { pending.addAll(js) }
         for (l in locs) {
             if (l.hasSpeed()) { speedMps = l.speed.toDouble(); if (speedMps > maxMps && l.accuracy <= 30) maxMps = speedMps }
@@ -53,27 +52,44 @@ object Track {
         save(js)
     }
 
-    fun drain(): List<JSONObject> = synchronized(pending) { val out = ArrayList(pending); pending.clear(); out }
+    fun drain(): List<String> = synchronized(pending) { val out = ArrayList(pending); pending.clear(); out }
 
     private fun dayFile(): File {
         val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         return File(SkiNavApp.app.filesDir, "track-$day.jsonl")
     }
 
-    private fun save(js: List<JSONObject>) {
+    /** The day log is written every 30 fixes (or 30 s) and when tracking stops; it was one file write per fix. */
+    private val logBuf = StringBuilder()
+    private var logN = 0
+    private var logAt = 0L
+
+    private fun save(js: List<String>) {
+        synchronized(logBuf) {
+            js.forEach { logBuf.append(it).append('\n') }; logN += js.size
+            if (logN >= 30 || System.currentTimeMillis() - logAt >= 30_000) writeLog()
+        }
+    }
+
+    private fun flushLog() { synchronized(logBuf) { writeLog() } }
+
+    private fun writeLog() {
+        if (logBuf.isEmpty()) return
         try {
             val f = dayFile()
             if (!f.exists()) Log.i("SkiNav", "day log started: ${f.name}")
-            f.appendText(js.joinToString("") { it.toString() + "\n" }); savedThisRun += js.size
+            f.appendText(logBuf.toString()); savedThisRun += logN
         } catch (e: Exception) { Log.w("SkiNav", "track save failed", e) }
+        logBuf.setLength(0); logN = 0; logAt = System.currentTimeMillis()
     }
 
     fun clearSaved() {
         if (tracking) return
         val n = SkiNavApp.app.filesDir.listFiles()?.count { it.name.startsWith("track-") && it.name.endsWith(".jsonl") && it.delete() } ?: 0
         synchronized(pending) { pending.clear() }
+        synchronized(logBuf) { logBuf.setLength(0); logN = 0 }
         Log.i("SkiNav", "cleared $n saved track files")
     }
 
-    fun toArray(list: List<JSONObject>) = JSONArray().also { a -> list.forEach { a.put(it) } }
+    fun toArray(list: List<String>) = list.joinToString(",", "[", "]")
 }

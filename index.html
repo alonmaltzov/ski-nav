@@ -1428,12 +1428,30 @@ const fmtHM = mins => Math.floor(mins/60)+':'+String(mins%60).padStart(2,'0');
 const KEY=CONFIG.key;
 let store = { units:'met', di:null, days:{}, vis:{}, skied:[] };
 try{ const j=JSON.parse(localStorage.getItem(KEY)||'null'); if(j) store={...store,...j}; }catch(e){}
+/* trails are saved one day per key (KEY:t:<day>), written only when they changed, so a save never rewrites earlier days */
+const TKEY = k => KEY+':t:'+k, trailSig = {};
+let trailSplit = true, persistT = 0, catching = false;
+const sigOf = tr => tr && tr.length ? tr.length+':'+tr[tr.length-1].join(',') : '0';
+function trailSave(k, tr){ const g=sigOf(tr); if(trailSig[k]===g) return; if(tr && tr.length) localStorage.setItem(TKEY(k), JSON.stringify(tr)); else localStorage.removeItem(TKEY(k)); trailSig[k]=g; }
+function trailsClear(){ try{ for(let i=localStorage.length-1;i>=0;i--){ const k=localStorage.key(i); if(k && k.startsWith(KEY+':t:')) localStorage.removeItem(k); } }catch(e){} for(const k in trailSig) delete trailSig[k]; }
+try{ for(const [k,d] of Object.entries(store.days||{})){ if(!d) continue;
+    if(Array.isArray(d.trail)) trailSave(k, d.trail);
+    else { let t=null; try{ t=JSON.parse(localStorage.getItem(TKEY(k))||'null'); }catch(e){} if(Array.isArray(t)){ d.trail=t; trailSig[k]=sigOf(t); } } }
+}catch(e){ trailSplit=false; }   /* no room to move them: keep saving the old way */
 let units = store.units || 'met';
 let variant = WEEKS[store.variant] ? store.variant : 'red';
 let WEEK = WEEKS[variant];
 const dayKey = d => variant+':'+d;
 let placeCats = store.places || {food:1, drink:1, park:1, fun:1, view:0, svc:0};
-function persist(){ try{ store.units=units; store.variant=variant; store.places=placeCats; store.di=di; store.days[dayKey(WEEK[di].day)]=Object.assign(store.days[dayKey(WEEK[di].day)]||{}, {cur, dist:st.dist, vert:st.vert, max:st.max, elapsed:st.elapsed, trail:st.trail}); store.vis=visToStore(); store.skied=[...skiedWays]; localStorage.setItem(KEY, JSON.stringify(store)); }catch(e){} }
+function persist(){ try{ store.units=units; store.variant=variant; store.places=placeCats; store.di=di; store.days[dayKey(WEEK[di].day)]=Object.assign(store.days[dayKey(WEEK[di].day)]||{}, {cur, dist:st.dist, vert:st.vert, max:st.max, elapsed:st.elapsed, trail:st.trail}); store.vis=visToStore(); store.skied=[...skiedWays]; persistT=Date.now();
+  if(!trailSplit){ localStorage.setItem(KEY, JSON.stringify(store)); return; }
+  try{ trailSave(dayKey(WEEK[di].day), st.trail); }catch(e){}
+  const days={}; for(const [k,d] of Object.entries(store.days)){ const {trail, ...rest}=d||{}; days[k]=rest; }
+  localStorage.setItem(KEY, JSON.stringify({...store, days})); }catch(e){} }
+/* while tracking: at most every 10 s, and always when the app is hidden (locked, switched away) */
+function persistSoon(){ if(Date.now()-persistT >= 10000) persist(); }
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden') persist(); });
+addEventListener('pagehide',()=>persist());
 
 /* pick the day: today's date during the trip, else last viewed, else day 1 */
 const TRIP = CONFIG.trip;
@@ -2190,7 +2208,7 @@ $('clearHist').onclick=()=>{
   if(b.dataset.sure!=='1'){ b.dataset.sure='1'; b.textContent='Tap again: clears tracks, km, runs, passports and games'; setTimeout(()=>{ b.dataset.sure=''; b.textContent='Clear tracking history'; }, 5000); return; }
   b.dataset.sure=''; b.textContent='Clear tracking history';
   store.vis={}; store.skied=[]; visFromStore();
-  Object.assign(st, {trail:[], dist:0, vert:0, max:0, elapsed:0, last:null, onLift:false}); cur=0; store.days={};
+  Object.assign(st, {trail:[], dist:0, vert:0, max:0, elapsed:0, last:null, onLift:false}); cur=0; store.days={}; trailsClear();
   /* passports, STOPPP rounds done and top speeds start over too; the crew sees your checks cleared */
   try{ const out={}; Object.keys(games.pass||{}).forEach(k=>out['pass:'+k]=0); Object.keys(games.top||{}).forEach(k=>out['top:'+k]=0);
     games.pass={}; games.fired={}; games.top={}; games.topRun={}; games.swiss={}; games.nudgeSeen={}; saveGames();
@@ -2325,8 +2343,9 @@ function onFix(p){
     else { st.offFrom = st.offFrom || here;
       if(hav(st.offFrom, here) > 150 && Date.now()-lastAutoPlan > 180000 && typeof planFromHere==='function'){ lastAutoPlan=Date.now(); st.offFrom=null; planFromHere({quiet:true}); } } }
   if(typeof gamesOnFix==='function') gamesOnFix(p, good);
+  if(catching) return;
   renderStats();
-  if(st.fixes % 5 === 0){ persist(); renderStep(); }
+  if(st.fixes % 5 === 0){ persistSoon(); renderStep(); }
 }
 
 /* ---------- native iPhone app bridge (background GPS) ---------- */
@@ -2336,9 +2355,10 @@ window.__native = {
   fixes(arr){
     if(mode!=='gps' || !arr || !arr.length) return;
     const many = arr.length > 20;   // catching up after the phone was locked: skip map work until the end
-    for(const c of arr){ const f=follow; if(many) follow=false; onFix(c); follow=f; }
+    catching = many;
+    try{ for(const c of arr){ const f=follow; if(many) follow=false; onFix(c); follow=f; } } finally { catching=false; }
     const l=arr[arr.length-1]; setPill('GPS ±'+Math.round(l.acc)+' m', l.acc<=30?'live':'');
-    if(many){ renderStep(); if(follow) centerOn([l.lat,l.lon]); }
+    if(many){ persist(); renderStep(); if(follow) centerOn([l.lat,l.lon]); }
     renderStats();
   },
   located(f){ if(mode==='gps' && st.last) return; showLocated(f); },

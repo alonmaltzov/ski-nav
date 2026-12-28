@@ -117,13 +117,18 @@ final class SkiDay {
         }
     }
 
-    /// Update at most every 5 s (iOS throttles faster updates anyway), immediately for lift/step changes.
+    /// Every update redraws the lock screen and is mirrored to the watch, so send what matters: lift and step
+    /// changes right away, otherwise every 10 s on a run, every 30 s on a lift, and every 90 s while standing
+    /// still (lunch, après). It was every 5 s all day.
+    private var lastState: SkiGlance?
     private func push(force: Bool) {
         guard let a = activity else { return }
         let now = Date()
-        guard force || now.timeIntervalSince(lastPush) >= 5 else { return }
-        lastPush = now; lastLift = engine.onLift
         let s = state
-        Task { await a.update(.init(state: s, staleDate: now.addingTimeInterval(120))) }
+        let parked = lastState.map { $0.speedKmh == 0 && s.speedKmh == 0 && $0.km == s.km && $0.run == s.run && !$0.onLift && !s.onLift } ?? false
+        let gap: TimeInterval = s.onLift ? 30 : (parked ? 90 : 10)
+        guard force || now.timeIntervalSince(lastPush) >= gap else { return }
+        lastPush = now; lastLift = engine.onLift; lastState = s
+        Task { await a.update(.init(state: s, staleDate: now.addingTimeInterval(180))) }
     }
 }

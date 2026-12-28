@@ -10,13 +10,15 @@ import kotlin.concurrent.thread
 
 /**
  * Shares this phone's position with the trip group from the tracking service, so friends see you with the
- * phone locked. Same rules as the iPhone: only while tracking, at most every 30 s, never after the stop hour
- * (6 pm on trip days), nothing when sharing is off.
+ * phone locked. Same rules as the iPhone: only while tracking, never after the stop hour (6 pm on trip days),
+ * nothing when sharing is off. Every 30 s while moving, every 3 minutes while standing still (friends' dots
+ * turn "old" after 5 minutes without news).
  */
 object GroupLink {
     private val p get() = SkiNavApp.prefs
     @Volatile private var lastPost = 0L
     @Volatile private var inFlight = false
+    @Volatile private var lastSent: Location? = null
 
     fun configure(b: JSONObject) {
         p.edit()
@@ -34,9 +36,10 @@ object GroupLink {
         val key = p.getString("group.key", "") ?: ""
         val secret = p.getString("group.secret", "") ?: ""
         val now = System.currentTimeMillis()
-        if (secret.isEmpty() || url.isEmpty() || !p.getBoolean("group.sharing", true) || inFlight || now - lastPost < 30_000) return
+        val still = l.hasSpeed() && l.speed < 0.5f && (lastSent?.let { it.distanceTo(l) < 25f } ?: false)
+        if (secret.isEmpty() || url.isEmpty() || !p.getBoolean("group.sharing", true) || inFlight || now - lastPost < (if (still) 180_000 else 30_000)) return
         if (Calendar.getInstance().get(Calendar.HOUR_OF_DAY) >= p.getInt("group.stopHour", 18)) return
-        lastPost = now; inFlight = true
+        lastPost = now; inFlight = true; lastSent = l
         val body = JSONObject().apply {
             put("p_secret", secret); put("p_lat", l.latitude); put("p_lon", l.longitude)
             put("p_acc", l.accuracy.toDouble()); put("p_speed", if (l.hasSpeed()) l.speed.toDouble() else 0.0)
@@ -50,11 +53,13 @@ object GroupLink {
                 c.setRequestProperty("Content-Type", "application/json")
                 c.outputStream.use { it.write(body.toString().toByteArray()) }
                 val code = c.responseCode
+                // read the reply to the end and don't disconnect: the connection is then reused for the next post
+                // instead of a new secure handshake every time
+                try { (if (code >= 400) c.errorStream else c.inputStream)?.use { it.readBytes() } } catch (_: Exception) {}
                 if (code >= 300) {
                     Log.w("SkiNav", "group position not sent: HTTP $code")
                     if (code == 400 || code == 403) lastPost = System.currentTimeMillis() + 300_000
                 }
-                c.disconnect()
             } catch (e: Exception) {
                 Log.w("SkiNav", "group position not sent: ${e.message}")
             } finally { inFlight = false }
