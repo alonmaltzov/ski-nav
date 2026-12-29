@@ -98,7 +98,10 @@ async def main():
         await pg.reload(); await pg.wait_for_function(READY, timeout=60000); await pg.wait_for_timeout(800)
         await pg.evaluate("window.__ski.di !== 0 && window.__ski.selectDay(0)"); await pg.wait_for_timeout(300)
         after = await pg.evaluate('({n: window.__ski.st.trail.length, d: Math.round(window.__ski.st.dist)})')
-        result('after a reload the trail and km are back', after == before, '%s -> %s' % (before, after))
+        diag = '' if after == before else ' | ' + json.dumps(await pg.evaluate("""(()=>{ const j=JSON.parse(localStorage.getItem('%s')||'{}'); return {di:window.__ski.di, storeDi:j.di, variant:j.variant,
+            days:Object.fromEntries(Object.entries(j.days||{}).map(([k,d])=>[k,[Math.round(d.dist||0), d.cur, Array.isArray(d.trail)?d.trail.length:'-']])),
+            trailKeys:Object.fromEntries(Object.keys(localStorage).filter(k=>k.includes(':t:')).map(k=>[k,(JSON.parse(localStorage.getItem(k))||[]).length])), writes:window.__w}; })()""" % KEY))
+        result('after a reload the trail and km are back', after == before, '%s -> %s%s' % (before, after, diag))
 
         # ---------- Clear tracking history ----------
         await pg.click('#menuBtn'); await pg.wait_for_timeout(400)
