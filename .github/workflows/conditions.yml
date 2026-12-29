@@ -5,10 +5,9 @@ name: Snow report
 # If the page can't be read or looks wrong, nothing is published and the last good report stays.
 on:
   schedule:
-    # Avoriaz time is UTC+1 in winter: every 30 minutes 6:07 to 9:37 (the resorts post their morning report
-    # before 8:00), then hourly until 18:07. December to April.
-    - cron: '7,37 5-8 * 12,1-4 *'
-    - cron: '7 9-17 * 12,1-4 *'
+    # Every 30 minutes from 5:07 to 18:37 Avoriaz time (UTC+1 in winter). The season check is done in the job,
+    # not in the cron line: the first version listed months and hour ranges here and GitHub never started it.
+    - cron: '7,37 4-17 * * *'
   workflow_dispatch:
 permissions:
   contents: write
@@ -21,11 +20,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: In season? (December to April; a manual run always goes ahead)
+        id: season
+        run: |
+          m=$(TZ=Europe/Paris date +%-m)
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$m" -ge 5 ] && [ "$m" -le 11 ]; then echo "off season, nothing to read"; echo "skip=1" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v4
+        if: steps.season.outputs.skip != '1'
         with: { sparse-checkout: tools/conditions.py, sparse-checkout-cone-mode: false }
       - name: Read the live page
+        if: steps.season.outputs.skip != '1'
         run: python3 tools/conditions.py conditions.json
       - name: Publish on the live branch
+        if: steps.season.outputs.skip != '1'
         run: |
           mkdir out && cp conditions.json out/ && cd out
           git init -q -b live
