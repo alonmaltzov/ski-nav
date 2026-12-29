@@ -2567,15 +2567,15 @@ function stepLiftBi(s){
 }
 async function fetchLifts(force){
   if(!LIFT_FEED) return;
-  if(!force && liftStat && Date.now()-liftStat.t < 60*60e3) return;
+  if(!force && liftStat && Date.now()-liftStat.t < 15*60e3) return;
   try{
     const r = await fetch(LIFT_FEED, {cache:'no-store'}); const d = await r.json();
-    const by={}; let open=0;
-    for(const l of d.lifts||[]){ const p=l.popup||{}; by[String(p.oid)] = p.status || l.status; if((p.status||l.status)==='open') open++; }
+    const by={}; let open=0, soon=0;
+    for(const l of d.lifts||[]){ const p=l.popup||{}, v=p.status||l.status; by[String(p.oid)] = v; if(v==='open') open++; else if(v==='in_preparation') soon++; }
     const sl={}, byName={}; let slOpen=0;
     for(const l of d.lifts||[]){ const p=l.popup||{}; byName[String(p.oid)]=p.title||''; }
     for(const x of d.slopes||[]){ const p=x.popup||{}; const v=p.status||x.status; sl[String(p.oid)]=v; byName[String(p.oid)]=p.title||''; if(v==='open') slOpen++; }
-    liftStat = {t:Date.now(), last:d.lastUpdate||'', by, open, total:(d.lifts||[]).length, sl, slOpen, slTotal:(d.slopes||[]).length, byName};
+    liftStat = {t:Date.now(), last:d.lastUpdate||'', by, open, soon, total:(d.lifts||[]).length, sl, slOpen, slTotal:(d.slopes||[]).length, byName};
     store.lifts = liftStat; persist(); renderLifts(); renderStep(); sfxLiftCheck();
   }catch(e){ console.warn('lift status unavailable', e && e.message); renderLifts(); }
 }
@@ -2612,21 +2612,27 @@ function planLifts(){ return steps.filter(s=>s.type==='lift').map(s=>({s, bi:ste
 function renderLifts(){
   if(!LIFT_FEED){ $('liftCard').hidden=true; return; }
   const dot=$('wxLiftDot'); dot.className='ldot'; dot.hidden=false;
-  if(!liftStat){ dot.hidden=true; $('wxLiftTxt').textContent=''; $('liftsPillTxt').textContent='& lifts'; $('liftsBig').textContent='No lift data yet'; $('liftsNote').textContent='Needs a connection. Checks every 30 minutes.'; $('liftRows').textContent=''; return; }
+  if(!liftStat){ dot.hidden=true; $('wxLiftTxt').textContent=''; $('liftsPillTxt').textContent='& lifts'; $('liftsBig').textContent='No lift data yet'; $('liftsNote').textContent='Needs a connection. Checks every 15 minutes while the app is open.'; $('liftRows').textContent=''; return; }
   const running=resortRunning(), off = liftStat.open/Math.max(1,liftStat.total) < 0.2;
   const pl = planLifts(), closed = pl.filter(x=>liftStatusOf(x.bi) && liftStatusOf(x.bi)!=='open').concat(planSlopes().filter(x=>x.st && x.st!=='open'));
   /* the home button stays short: the dot says it, the guide reads it out on tap */
   const lp=$('liftsDot'); if(lp){ lp.className='ldot '+(off?'off':closed.length?'part':'ok'); }
   if(off){ dot.classList.add('off'); $('liftsPillTxt').textContent='& lifts'; $('wxLiftTxt').textContent=' · lifts shut'; }
-  else if(closed.length){ dot.classList.add('part'); $('liftsPillTxt').textContent=closed.length+' shut'; $('wxLiftTxt').textContent=' · '+closed.length+' shut'; }
+  else if(closed.length){ dot.classList.add('part'); const nC=closed.filter(x=>(x.st||liftStatusOf(x.bi))==='closed').length, t = nC ? nC+' shut' : closed.length+' opening';
+    $('liftsPillTxt').textContent=t; $('wxLiftTxt').textContent=' · '+t; }
   else { dot.classList.add('ok'); $('liftsPillTxt').textContent='& lifts'; $('wxLiftTxt').textContent=' · all open'; }
   const lab=v=>!v ? 'no data' : v==='open' ? 'Open' : v==='soon' ? 'Opening soon' : 'Closed', cls=v=>v==='open'?'open':v==='soon'?'soon':v?'closed':'';
   const items = pl.map(x=>({name:x.s.name, st:liftStatusOf(x.bi), kind:'lift'})).concat(planSlopes().map(x=>({name:x.name, st:x.st, kind:'run', color:x.color})));
   const shut=items.filter(x=>x.st && x.st!=='open'), open=items.filter(x=>x.st==='open'), unknown=items.filter(x=>!x.st);
+  const nClosed=shut.filter(x=>x.st==='closed').length, nSoon=shut.length-nClosed;
+  /* before the lifts open (early morning, evening): most of the area is marked as opening, nothing is running yet */
+  const soonAll = liftStat.soon!=null ? liftStat.soon : Object.values(liftStat.by||{}).filter(v=>v==='in_preparation').length, preopen = off && soonAll/Math.max(1,liftStat.total) >= 0.2;
+  if(preopen) $('wxLiftTxt').textContent=' · not open';
   /* today's plan first: what's shut, everything else folded */
-  $('liftsBig').textContent = off ? 'Nothing open yet' : shut.length ? shut.length+' shut on today’s plan' : 'All of today’s plan is open';
-  const when = new Date(liftStat.t); $('liftsUpdated').textContent='checked '+when.getHours()+':'+String(when.getMinutes()).padStart(2,'0');
-  $('liftsNote').textContent = off ? 'Season starts in December.' : shut.length ? 'Plan from here goes around it.' : open.length+' lifts and runs, all good.';
+  $('liftsBig').textContent = preopen ? 'Lifts not open yet' : off ? 'The lifts are closed' : shut.length ? [nClosed ? nClosed+' closed' : '', nSoon ? nSoon+' opening soon' : ''].filter(Boolean).join(' · ')+' on today’s plan' : 'All of today’s plan is open';
+  const when = new Date(liftStat.t); $('liftsUpdated').textContent='checked '+when.getHours()+':'+String(when.getMinutes()).padStart(2,'0')+(Date.now()-liftStat.t > 60*60e3 ? ' · out of date' : '');
+  $('liftsNote').textContent = preopen ? nSoon+' on today’s plan set to open'+(nClosed ? ' · '+nClosed+' closed today' : '')+'.' : off ? 'Nothing is set to open right now.'
+    : shut.length ? 'Plan from here goes around what isn’t open.' : open.length+' lifts and runs, all good.';
   const box=$('liftRows'); box.textContent='';
   const row=(x)=>{ const r=document.createElement('div'); r.className='lrow';
     const a=document.createElement('span'); if(x.kind==='run'){ const i=document.createElement('i'); i.className='lpiste '+(x.color||''); a.appendChild(i); } a.append(x.name);
@@ -2635,8 +2641,9 @@ function renderLifts(){
   const head=t=>{ const h=document.createElement('div'); h.className='lsub'; h.textContent=t; return h; };
   box.appendChild(head('Today’s plan'));
   if(!off) shut.forEach(x=>box.appendChild(row(x)));
-  const rest = off ? items : open.concat(unknown);
-  if(rest.length) box.appendChild(fold(off ? 'All '+items.length+' lifts and runs on today’s plan' : open.length+' open'+(unknown.length?' · '+unknown.length+' no data':''), rest.map(row), false));
+  else if(preopen) shut.filter(x=>x.st==='closed').forEach(x=>box.appendChild(row(x)));   /* what won't open today, up front */
+  const rest = preopen ? items.filter(x=>x.st!=='closed') : off ? items : open.concat(unknown);
+  if(rest.length) box.appendChild(fold(preopen ? rest.length+' set to open or no data' : off ? 'All '+items.length+' lifts and runs on today’s plan' : open.length+' open'+(unknown.length?' · '+unknown.length+' no data':''), rest.map(row), false));
   /* the whole area: a one-line summary that opens into each resort */
   box.appendChild(head('Whole area'));
   const L=liftStat.byName||{}, groups={};
@@ -2656,7 +2663,7 @@ const WX_CODES = {0:'Clear',1:'Mostly clear',2:'Partly cloudy',3:'Cloudy',45:'Fo
 let wx = store.wx || null;
 async function fetchWx(force){
   const W = CONFIG.wx; if(!W) return;
-  if(!force && wx && Date.now()-wx.t < 60*60e3) return;
+  if(!force && wx && Date.now()-wx.t < 30*60e3) return;
   const u='https://api.open-meteo.com/v1/forecast?latitude='+W.lat+'&longitude='+W.lon+(W.elev?'&elevation='+W.elev:'')+
     '&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,apparent_temperature_min,weather_code,snowfall_sum,wind_speed_10m_max,wind_gusts_10m_max,uv_index_max&timezone=auto&forecast_days=1';
   try{ const d=await (await fetch(u,{cache:'no-store'})).json(); if(!d.current) throw new Error(d.reason||'no data');
@@ -2702,9 +2709,11 @@ async function liftCheck(){
   b.classList.remove('busy');
   let line, shut=[];
   if(!liftStat) line='No signal for lift status. Try again in a bit.';
-  else if(!resortRunning()) line='Nothing’s open yet. See you in December.';
-  else { shut=planLifts().filter(x=>{ const v=liftStatusOf(x.bi); return v && v!=='open'; }).map(x=>({s:x.s})).concat(planSlopes().filter(x=>x.st && x.st!=='open').map(x=>({s:{name:x.name}})));
-    line = shut.length ? (shut.length===1 ? shut[0].s.name+' is shut. Plan from here fixes it.' : shut.length+' things on the plan are shut: '+shut.slice(0,3).map(x=>x.s.name).join(', ')+'. Plan from here fixes it.')
+  else if(!resortRunning()){ const n=liftStat.soon!=null ? liftStat.soon : 0; line = n/Math.max(1,liftStat.total) >= 0.2 ? 'The lifts aren’t open yet. '+n+' are set to open.' : 'The lifts are closed right now.'; }
+  else { shut=planLifts().map(x=>({s:x.s, st:liftStatusOf(x.bi)})).filter(x=>x.st && x.st!=='open').concat(planSlopes().filter(x=>x.st && x.st!=='open').map(x=>({s:{name:x.name}, st:x.st})));
+    const shutC=shut.filter(x=>x.st==='closed');
+    line = shutC.length ? (shutC.length===1 ? shutC[0].s.name+' is shut. Plan from here fixes it.' : shutC.length+' things on the plan are shut: '+shutC.slice(0,3).map(x=>x.s.name).join(', ')+'. Plan from here fixes it.')
+         : shut.length ? (shut.length===1 ? shut[0].s.name+' isn’t open yet.' : shut.length+' things on the plan aren’t open yet: '+shut.slice(0,3).map(x=>x.s.name).join(', ')+'.')+' Check again in a bit, or Plan from here goes around.'
                        : 'Everything on today’s plan is open. Go.'; }
   renderLifts();
   try{ speak([line]); }catch(e){}
@@ -2713,7 +2722,9 @@ async function liftCheck(){
 $('closeToday').onclick=()=>{ $('todaySheet').hidden=true; };
 $('todaySheet').onclick=e=>{ if(e.target.id==='todaySheet') $('todaySheet').hidden=true; };
 $('todayRefresh').onclick=()=>{ fetchWx(true); fetchLifts(true); };
-/* 9am onwards, every 30 minutes while the app is open */
+/* while the app is open: lifts and slopes every 15 minutes (8:00 to 18:00), weather every 30; and right away
+   when the app comes back on screen, so a phone out of a pocket never shows an old check for long */
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible'){ fetchWx(false); fetchLifts(false); } });
 setInterval(()=>{ if(document.visibilityState!=='visible') return; const h=new Date().getHours(); if(h>=8 && h<18) fetchLifts(false); fetchWx(false); }, 5*60e3);
 /* back on wifi or signal: check right away (if the last check is 10+ minutes old) */
 addEventListener('online', ()=>{ if(!liftStat || Date.now()-liftStat.t > 10*60e3) fetchLifts(true); });
