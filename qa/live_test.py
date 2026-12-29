@@ -23,13 +23,17 @@ async def main():
         async def weather(route): wx[0] += 1; await route.fulfill(status=200, content_type='application/json', body=json.dumps({'current': {'time': '2027-01-17T08:30', 'temperature_2m': -4.2, 'apparent_temperature': -8, 'weather_code': 1, 'wind_speed_10m': 6}, 'daily': {'temperature_2m_max': [-1], 'temperature_2m_min': [-7], 'apparent_temperature_min': [-11], 'weather_code': [1], 'snowfall_sum': [0], 'wind_speed_10m_max': [12], 'wind_gusts_10m_max': [25], 'uv_index_max': [2]}}))
         # the official snow report as the feed publishes it (numbers read on Dec 28)
         snow = dict(t=0, age_h=0, risk=2, on=True)
+        wk = dict(on=True, age_h=None, cm=None, hours=None)     # the Worker's copy: same report unless a check sets it apart
+        gh = dict(hours=None)
         async def report(route):
-            if not snow['on']: await route.fulfill(status=404, body='Not Found'); return
             import time
+            w = 'workers.dev' in route.request.url
+            if not snow['on'] or (w and not wk['on']): await route.fulfill(status=404, body='Not Found'); return
+            age = wk['age_h'] if w and wk['age_h'] is not None else snow['age_h']; top = wk['cm'] if w and wk['cm'] else 167; hours = (wk if w else gh)['hours']
             z = lambda n, alt, cm, q, r: dict(zone=n, alt_m=alt, temp_am=-1, temp_pm=-1, sky_am='cloud', sky_pm='sun', snow_cm=cm, snow_quality=q, avalanche=r)
-            await route.fulfill(status=200, content_type='text/plain', body=json.dumps(dict(t=int((time.time() - snow['age_h'] * 3600) * 1000), source='https://en.portesdusoleil.com/live/',
-                zones=[z('Sommet du domaine', 2200, 167, 'Hard', snow['risk']), z('Planachaux', 2050, 122, 'Fresh', 2), z('Champéry', 1050, 37, 'Fresh', 2), z('Chatel - station', 1100, 5, 'Wet', 2), z('Chatel - sommet', 2200, 130, 'Wet', 2)])))
-        await ctx.route('**/raw.githubusercontent.com/**', report)
+            await route.fulfill(status=200, content_type='text/plain', body=json.dumps(dict(t=int((time.time() - age * 3600) * 1000), source='https://en.portesdusoleil.com/live/', hours=hours or {},
+                zones=[z('Sommet du domaine', 2200, top, 'Hard', snow['risk']), z('Planachaux', 2050, 122, 'Fresh', 2), z('Champéry', 1050, 37, 'Fresh', 2), z('Chatel - station', 1100, 5, 'Wet', 2), z('Chatel - sommet', 2200, 130, 'Wet', 2)])))
+        await ctx.route('**/raw.githubusercontent.com/**', report); await ctx.route('**/*.workers.dev/**', report)
         await ctx.route('**/winter.intermaps.com/**', feed); await ctx.route('**/api.open-meteo.com/**', weather)
         pg = await ctx.new_page(); errs = []
         pg.on('pageerror', lambda e: errs.append(str(e)))
@@ -104,6 +108,24 @@ async def main():
         snow['risk'] = 2; snow['age_h'] = 4; await pg.evaluate("document.getElementById('todayRefresh').click()"); await pg.wait_for_timeout(1200)
         c = await pg.evaluate(SNOW)
         result('snow report: a report the feed has not refreshed for hours is labelled', 'out of date' in c['upd'], c['upd'])
+        # ---------- two copies of the report (Cloudflare Worker and GitHub job): the one read last wins ----------
+        REFRESH = "document.getElementById('todayRefresh').click()"
+        wk.update(age_h=0, cm=170); gh['hours'] = {'58662': ['09:00', '16:45']}; await pg.evaluate(REFRESH); await pg.wait_for_timeout(1200)
+        c = await pg.evaluate(SNOW)
+        result('two copies: the fresher one is shown', c['depth'] == '170 cm' and 'out of date' not in c['upd'], [c['depth'], c['upd']])
+        h = await pg.evaluate("JSON.parse(localStorage.getItem('skinav-week2')).cond.hours")
+        result('two copies: opening hours come from the copy that has them', h == {'58662': ['09:00', '16:45']}, h)
+        wk.update(on=False); snow['age_h'] = 0; await pg.evaluate(REFRESH); await pg.wait_for_timeout(1200)
+        c = await pg.evaluate(SNOW)
+        result('two copies: with the Worker down the GitHub copy is shown', c['depth'] == '167 cm' and 'out of date' not in c['upd'], [c['depth'], c['upd']])
+        wk.update(on=True, age_h=0, cm=171)
+        async def gh_off(route): await route.fulfill(status=404, body='Not Found')
+        await ctx.route('**/raw.githubusercontent.com/**', gh_off); await pg.evaluate(REFRESH); await pg.wait_for_timeout(1200)
+        c = await pg.evaluate(SNOW)
+        result('two copies: with the GitHub copy down the Worker is shown', c['depth'] == '171 cm' and 'out of date' not in c['upd'], [c['depth'], c['upd']])
+        wk.update(on=False); await pg.evaluate(REFRESH); await pg.wait_for_timeout(1200)
+        c = await pg.evaluate(SNOW)
+        result('two copies: with both down the last report stays on the card', c['hidden'] is False and c['depth'] == '171 cm', [c['hidden'], c['depth']])
         await pg.evaluate("document.getElementById('todaySheet').hidden=true")
         result('no page errors', not errs, errs[:2])
         await ctx.close(); await b.close()

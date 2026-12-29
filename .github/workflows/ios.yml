@@ -2,9 +2,9 @@ name: Build + QA
 on:
   push:
     branches: [main]
-    paths: ['ios/**', 'index.html', 'nyc.html', 'qa/**', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'index.html', 'nyc.html', 'qa/**', 'worker/**', 'tools/conditions.py', '.github/workflows/ios.yml']
   pull_request:
-    paths: ['ios/**', 'index.html', 'nyc.html', 'qa/**', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'index.html', 'nyc.html', 'qa/**', 'worker/**', 'tools/conditions.py', '.github/workflows/ios.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -49,6 +49,9 @@ jobs:
       - name: Official snow report reader
         timeout-minutes: 2
         run: python qa/conditions_test.py
+      - name: Snow report Worker (same reader, as deployed on Cloudflare)
+        timeout-minutes: 2
+        run: node qa/worker_test.mjs
       - name: Live data (before opening, closed vs opening soon, freshness)
         timeout-minutes: 5
         run: python qa/live_test.py
