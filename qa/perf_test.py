@@ -2,7 +2,7 @@
 caught up with a handful of saves (not hundreds), the day survives a reload, saves throttled while live,
 Clear tracking history removes the per-day trails.
 Usage: python3 qa/perf_test.py  ->  qa-out/web-perf/log.txt"""
-import asyncio, datetime, json, math, os, re, sys
+import asyncio, datetime, functools, http.server, json, math, os, re, sys, threading
 from playwright.async_api import async_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -10,6 +10,9 @@ OUT = os.path.join(os.environ.get('QA_OUT', os.path.join(ROOT, 'qa-out')), 'web-
 os.makedirs(OUT, exist_ok=True)
 log = open(os.path.join(OUT, 'log.txt'), 'w'); fails = []
 KEY = 'skinav-week2'
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
 
 def result(check, ok, detail=''):
     log.write('[web] QA RESULT ' + json.dumps({'check': check, 'ok': bool(ok), 'detail': str(detail)}) + '\n'); log.flush()
@@ -54,7 +57,12 @@ async def main():
         await ctx.add_init_script(INIT)
         pg = await ctx.new_page()
         pg.on('pageerror', lambda e: (log.write(f'[web] ERROR {e}\n'), fails.append(f'page error: {e}')))
-        await pg.goto('file://' + os.path.join(ROOT, 'index.html'))
+        # served over http like the Android app and the website. Opened as a file://, Chrome hands the page an empty
+        # localStorage after about one reload in four (seen with the app as it was before this test existed too;
+        # never over http in 26 tries), which would fail the reload check for no fault of the app
+        httpd = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=ROOT))
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        await pg.goto('http://127.0.0.1:%d/index.html' % httpd.server_address[1])
         await pg.wait_for_function(READY, timeout=60000); await pg.wait_for_timeout(800)
 
         # ---------- an older save is upgraded ----------
@@ -110,7 +118,7 @@ async def main():
         await pg.click('#clearHist'); await pg.wait_for_timeout(800)
         left = await pg.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('%s:t:'))" % KEY)
         result('Clear tracking history removes every saved trail', not left and await pg.evaluate('window.__ski.st.trail.length') == 0, left)
-        await ctx.close(); await b.close()
+        await ctx.close(); await b.close(); httpd.shutdown()
     log.write('[web] QA DONE\n'); log.close()
     print('\n%d failed' % len(fails)); sys.exit(1 if fails else 0)
 asyncio.run(main())
