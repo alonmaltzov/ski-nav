@@ -5,3 +5,4 @@ ios/dd/
 ios/*.xcodeproj/
 ios/.team
 ios/.team-override
+__pycache__/

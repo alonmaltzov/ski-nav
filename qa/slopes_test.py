@@ -14,7 +14,7 @@ async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'])
         ctx = await b.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=2, is_mobile=True, has_touch=True)
-        await ctx.add_init_script("localStorage.setItem('skinav-onb','1'); window.__QA_ACK=true;")
+        await ctx.add_init_script("localStorage.setItem('skinav-onb','1'); window.__QA_ACK=true; window.__QA_RESORT_MIN=660;")
         hits = [0]; offline = [False]
         async def feed(route):
             hits[0] += 1

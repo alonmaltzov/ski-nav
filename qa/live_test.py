@@ -17,7 +17,7 @@ async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'])
         ctx = await b.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=2, is_mobile=True, has_touch=True)
-        await ctx.add_init_script("localStorage.setItem('skinav-onb','1'); window.__QA_ACK=true;")
+        await ctx.add_init_script("localStorage.setItem('skinav-onb','1'); window.__QA_ACK=true; window.__QA_RESORT_MIN=660;")
         hits = [0]; wx = [0]
         async def feed(route): hits[0] += 1; await route.fulfill(path=FEED, content_type='application/json')
         async def weather(route): wx[0] += 1; await route.fulfill(status=200, content_type='application/json', body=json.dumps({'current': {'time': '2027-01-17T08:30', 'temperature_2m': -4.2, 'apparent_temperature': -8, 'weather_code': 1, 'wind_speed_10m': 6}, 'daily': {'temperature_2m_max': [-1], 'temperature_2m_min': [-7], 'apparent_temperature_min': [-11], 'weather_code': [1], 'snowfall_sum': [0], 'wind_speed_10m_max': [12], 'wind_gusts_10m_max': [25], 'uv_index_max': [2]}}))

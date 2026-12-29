@@ -52,6 +52,9 @@ jobs:
       - name: Live data (before opening, closed vs opening soon, freshness)
         timeout-minutes: 5
         run: python qa/live_test.py
+      - name: Closures and the plan (resort time, opening hours, the plan updates itself)
+        timeout-minutes: 6
+        run: python qa/closures_test.py
       - name: Passport check (Swiss days, slide to confirm, nudges)
         timeout-minutes: 5
         run: python qa/passport_test.py

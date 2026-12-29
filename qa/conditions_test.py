@@ -24,5 +24,14 @@ result('this read would be published', C.problems(list(z.values())) == [], C.pro
 result('an empty page is refused', C.problems(C.parse('<html></html>')) != [], C.problems(C.parse('<html></html>')))
 broken = page.replace('data-snowflake-live="zone-snow-accumulation">167 cm', 'data-snowflake-live="zone-snow-accumulation">')
 result('a page with a missing depth is refused', any('snow depth' in x for x in C.problems(C.parse(broken))), C.problems(C.parse(broken)))
+# official lift hours: the resort page's timetable rows, matched to the live feed's lift ids by name
+rows = C.page_hours('<ul><li class="item" data-color=""><span class="title">Td6 prolays</span><div class="horaires"><span>09:30</span> - <span>17:00</span></div><span class="status prepare">Coming soon</span></li>'
+                    '<li class="item"><span class="title">Tk arare1</span><div class="horaires"><span>09:00</span> - <span>16:00</span></div></li>'
+                    '<li class="item" data-color="blue"><span class="title">Blanchots</span><div class="horaires"></div><span class="status prepare">Coming soon</span></li></ul>')
+result('lift timetables are read, runs without hours are skipped', rows == [('Td6 prolays', '09:30', '17:00'), ('Tk arare1', '09:00', '16:00')], rows)
+feed = json.load(open(os.path.join(ROOT, 'qa', 'fixtures', 'intermaps-preopen.json')))['lifts']
+h = C.match_hours(rows, feed)
+ids = {x['popup']['title']: x['popup']['oid'] for x in feed}
+result('hours land on the right lifts in the live feed', h.get(ids['TD6 PROLAYS']) == ['09:30', '17:00'] and h.get(ids['TK ARARE 1']) == ['09:00', '16:00'] and len(h) == 2, h)
 log.write('[web] QA DONE\n'); log.close()
 print('\n%d failed' % len(fails)); sys.exit(1 if fails else 0)
