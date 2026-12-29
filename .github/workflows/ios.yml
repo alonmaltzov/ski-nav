@@ -49,6 +49,9 @@ jobs:
       - name: Passport check (Swiss days, slide to confirm, nudges)
         timeout-minutes: 5
         run: python qa/passport_test.py
+      - name: Saving and catch-up (per-day trails, an hour of pocket fixes, reload, clear)
+        timeout-minutes: 5
+        run: python qa/perf_test.py
       - name: Group test (organizer + friend, against the real schema on Postgres)
         timeout-minutes: 8
         env: { PGPASSWORD: qa }

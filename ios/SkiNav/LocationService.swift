@@ -67,6 +67,7 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
 
     func stop() {
         isTracking = false
+        queue.sync { writeLog() }
         SkiDay.shared.end()
         updates?.cancel(); updates = nil
         background?.invalidate(); background = nil
@@ -205,21 +206,37 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
         for f in files where f.lastPathComponent.hasPrefix("track-") && f.pathExtension == "jsonl" {
             if (try? FileManager.default.removeItem(at: f)) != nil { n += 1 }
         }
-        queue.sync { pending.removeAll() }
+        queue.sync { pending.removeAll(); logBuffer.removeAll(); logBuffered = 0 }
         print("[app] cleared \(n) saved track files")
     }
 
+    /// The day log is written every 30 fixes (or 30 s), and when tracking stops. It was one file open, write
+    /// and close per fix.
+    private let logEncoder = JSONEncoder()
+    private var logBuffer = Data()
+    private var logBuffered = 0
+    private var lastLogWrite = Date()
+
     private func save(_ fixes: [Fix]) {
-        let enc = JSONEncoder()
         var data = Data()
         for f in fixes {
-            if let d = try? enc.encode(f) { data.append(d); data.append(0x0A) }
+            if let d = try? logEncoder.encode(f) { data.append(d); data.append(0x0A) }
         }
+        queue.sync {
+            logBuffer.append(data); logBuffered += fixes.count
+            if logBuffered >= 30 || Date().timeIntervalSince(lastLogWrite) >= 30 { writeLog() }
+        }
+    }
+
+    /// Call on `queue`.
+    private func writeLog() {
+        guard !logBuffer.isEmpty else { return }
         let url = trackURL
         if let h = try? FileHandle(forWritingTo: url) {
-            h.seekToEndOfFile(); h.write(data); try? h.close()
+            h.seekToEndOfFile(); h.write(logBuffer); try? h.close()
         } else {
-            try? data.write(to: url)
+            try? logBuffer.write(to: url)
         }
+        logBuffer.removeAll(keepingCapacity: true); logBuffered = 0; lastLogWrite = Date()
     }
 }

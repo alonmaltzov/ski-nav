@@ -68,13 +68,15 @@ final class WatchLink: NSObject, WCSessionDelegate {
         }
     }
 
-    /// Live numbers for the watch face while the phone tracks (only when the watch app is open and reachable).
+    /// Live numbers for the watch while the phone tracks. A reachable watch app is either on screen, where it
+    /// asks for the numbers itself every few seconds ("want: live"), or in its own workout, where it shows its
+    /// own numbers and only follows our plan step. So push only lift and step changes. It used to be a message
+    /// every 3 s all day.
     func sendLive(_ live: [String: Any], force: Bool) {
         guard ready else { return }
         guard WCSession.default.isReachable else { pushComplication(live, force: force); return }
-        let now = Date()
-        guard force || now.timeIntervalSince(lastLive) >= 3 else { return }
-        lastLive = now
+        guard force else { return }
+        lastLive = Date()
         WCSession.default.sendMessage(["live": live], replyHandler: nil, errorHandler: nil)
     }
 

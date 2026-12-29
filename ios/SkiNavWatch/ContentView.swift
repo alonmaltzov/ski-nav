@@ -249,7 +249,10 @@ struct ControlsView: View {
                         }
                         if ski.running {
                             GridRow {
-                                stat(time(ski.elapsed), "time")
+                                // the clock ticks here, on this page only (it used to redraw every page once a second)
+                                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                                    stat(time(ski.startedAt.map { ctx.date.timeIntervalSince($0) } ?? 0), "time")
+                                }
                                 stat(ski.gpsOK ? "Good" : "Weak", "GPS")
                             }
                         }
