@@ -1,0 +1,35 @@
+name: Snow report
+# Reads the official Portes du Soleil live page (snow depth, snow quality, avalanche risk, weather per zone)
+# and publishes conditions.json on the `live` branch. The app reads it from
+# https://raw.githubusercontent.com/alonmaltzov/ski-nav/live/conditions.json
+# If the page can't be read or looks wrong, nothing is published and the last good report stays.
+on:
+  schedule:
+    # Avoriaz time is UTC+1 in winter: every 30 minutes 6:07 to 9:37 (the resorts post their morning report
+    # before 8:00), then hourly until 18:07. December to April.
+    - cron: '7,37 5-8 * 12,1-4 *'
+    - cron: '7 9-17 * 12,1-4 *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: conditions
+  cancel-in-progress: false
+jobs:
+  publish:
+    name: Read the official report and publish it
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: tools/conditions.py, sparse-checkout-cone-mode: false }
+      - name: Read the live page
+        run: python3 tools/conditions.py conditions.json
+      - name: Publish on the live branch
+        run: |
+          mkdir out && cp conditions.json out/ && cd out
+          git init -q -b live
+          git add -A
+          git -c user.name="ski-nav snow report" -c user.email="live@users.noreply.github.com" commit -qm "Snow report $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" live
+          echo "::notice::published: $(cat conditions.json | head -c 300)"

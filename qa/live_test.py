@@ -17,10 +17,19 @@ async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'])
         ctx = await b.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=2, is_mobile=True, has_touch=True)
-        await ctx.add_init_script("localStorage.setItem('skinav-onb','1'); window.__QA_ACK=true;")
+        await ctx.add_init_script("localStorage.setItem('skinav-onb','1'); window.__QA_ACK=true; window.__QA_RESORT_MIN=660;")
         hits = [0]; wx = [0]
         async def feed(route): hits[0] += 1; await route.fulfill(path=FEED, content_type='application/json')
         async def weather(route): wx[0] += 1; await route.fulfill(status=200, content_type='application/json', body=json.dumps({'current': {'time': '2027-01-17T08:30', 'temperature_2m': -4.2, 'apparent_temperature': -8, 'weather_code': 1, 'wind_speed_10m': 6}, 'daily': {'temperature_2m_max': [-1], 'temperature_2m_min': [-7], 'apparent_temperature_min': [-11], 'weather_code': [1], 'snowfall_sum': [0], 'wind_speed_10m_max': [12], 'wind_gusts_10m_max': [25], 'uv_index_max': [2]}}))
+        # the official snow report as the feed publishes it (numbers read on Dec 28)
+        snow = dict(t=0, age_h=0, risk=2, on=True)
+        async def report(route):
+            if not snow['on']: await route.fulfill(status=404, body='Not Found'); return
+            import time
+            z = lambda n, alt, cm, q, r: dict(zone=n, alt_m=alt, temp_am=-1, temp_pm=-1, sky_am='cloud', sky_pm='sun', snow_cm=cm, snow_quality=q, avalanche=r)
+            await route.fulfill(status=200, content_type='text/plain', body=json.dumps(dict(t=int((time.time() - snow['age_h'] * 3600) * 1000), source='https://en.portesdusoleil.com/live/',
+                zones=[z('Sommet du domaine', 2200, 167, 'Hard', snow['risk']), z('Planachaux', 2050, 122, 'Fresh', 2), z('Champéry', 1050, 37, 'Fresh', 2), z('Chatel - station', 1100, 5, 'Wet', 2), z('Chatel - sommet', 2200, 130, 'Wet', 2)])))
+        await ctx.route('**/raw.githubusercontent.com/**', report)
         await ctx.route('**/winter.intermaps.com/**', feed); await ctx.route('**/api.open-meteo.com/**', weather)
         pg = await ctx.new_page(); errs = []
         pg.on('pageerror', lambda e: errs.append(str(e)))
@@ -73,6 +82,29 @@ async def main():
         result('a fresh check is not repeated', hits[0] == h1, '%d -> %d' % (h1, hits[0]))
         await pg.evaluate("window.__ski.liftStat.t = Date.now() - 16*60e3"); await pg.evaluate(SHOW, 'hidden'); await pg.evaluate(SHOW, 'visible'); await pg.wait_for_timeout(1200)
         result('16 minutes old counts as old', hits[0] == h1 + 1, '%d -> %d' % (h1, hits[0]))
+        # ---------- the official snow report ----------
+        SNOW = "({hidden:document.getElementById('snowCard').hidden, depth:document.getElementById('snowDepth').textContent.replace(/\u00a0/g,' '), qual:document.getElementById('snowQual').textContent, where:document.getElementById('snowWhere').textContent.replace(/\u00a0/g,' '), av:document.getElementById('avTxt').textContent, dot:document.getElementById('avDot').className, note:document.getElementById('avNote').hidden ? '' : document.getElementById('avNote').textContent, upd:document.getElementById('snowUpdated').textContent})"
+        await pg.evaluate("window.__ski.liftStat.t = Date.now(); window.__ski.renderLifts()")
+        await pg.evaluate("window.__ski.openBrief(); document.getElementById('bToday').click()"); await pg.wait_for_timeout(1200)
+        c = await pg.evaluate(SNOW)
+        result('snow report: depth, quality and place for an Avoriaz day', (c['hidden'], c['depth'], c['qual'], c['where']) == (False, '167 cm', 'Hard snow', 'Avoriaz summit · 2,200 m'), c)
+        result('snow report: avalanche risk with its level name', c['av'] == 'Avalanche risk 2/5 · Moderate' and 'av2' in c['dot'] and c['note'] == '', [c['av'], c['dot'], c['note']])
+        result('snow report: says when it was read', c['upd'].startswith('read ') and 'out of date' not in c['upd'], c['upd'])
+        await pg.evaluate("document.getElementById('wxCard').scrollIntoView({block:'start'})"); await pg.wait_for_timeout(500)
+        await pg.screenshot(path=os.path.join(OUT, '03-snow-report.png'))
+        await pg.evaluate('window.__ski.selectDay(2)'); await pg.wait_for_timeout(300)
+        await pg.evaluate("document.getElementById('todayRefresh').click()"); await pg.wait_for_timeout(1200)
+        c = await pg.evaluate(SNOW)
+        result('snow report: a Swiss day shows the Swiss zone', (c['depth'], c['qual'], c['where']) == ('122 cm', 'Fresh snow', 'Les Crosets, Planachaux · 2,050 m'), c)
+        await pg.evaluate('window.__ski.selectDay(0)'); await pg.wait_for_timeout(300)
+        snow['risk'] = 3; await pg.evaluate("document.getElementById('todayRefresh').click()"); await pg.wait_for_timeout(1200)
+        c = await pg.evaluate(SNOW)
+        result('snow report: risk 3 and up adds the warning', c['av'] == 'Avalanche risk 3/5 · Considerable' and 'av3' in c['dot'] and 'marked runs' in c['note'], [c['av'], c['note']])
+        await pg.screenshot(path=os.path.join(OUT, '04-snow-report-risk3.png'))
+        snow['risk'] = 2; snow['age_h'] = 4; await pg.evaluate("document.getElementById('todayRefresh').click()"); await pg.wait_for_timeout(1200)
+        c = await pg.evaluate(SNOW)
+        result('snow report: a report the feed has not refreshed for hours is labelled', 'out of date' in c['upd'], c['upd'])
+        await pg.evaluate("document.getElementById('todaySheet').hidden=true")
         result('no page errors', not errs, errs[:2])
         await ctx.close(); await b.close()
     log.write('[web] QA DONE\n'); log.close()

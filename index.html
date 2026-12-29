@@ -327,6 +327,10 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .wxtop span{display:block;font-weight:700;font-size:1.1rem}
 .wxtop small{display:block;color:var(--muted);font-size:.95rem}
 .wxrow{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--muted);font-size:.95rem}
+.snowtop b{font-size:2.1rem;white-space:nowrap}
+.avrow{display:flex;align-items:center;gap:8px;font-weight:700;font-size:1.02rem}
+.avdot{width:13px;height:13px;border-radius:50%;background:#9ca3af;flex:none;box-shadow:0 0 0 1px rgba(0,0,0,.18) inset}
+.avdot.av1{background:#7bc043}.avdot.av2{background:#f7d038}.avdot.av3{background:#f58220}.avdot.av4{background:#e0262d}.avdot.av5{background:#7a0c10}
 .wear{margin:0;padding-left:20px;display:grid;gap:4px;font-size:1rem}
 .lhead{display:flex;justify-content:space-between;align-items:baseline}
 .lhead small{color:var(--muted)}
@@ -1222,6 +1226,12 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
       <div class="wxtop"><b id="wxTemp">--</b><div><span id="wxCond">Loading weather…</span><small id="wxRange"></small></div></div>
       <div class="wxrow" id="wxRow"></div>
     </div>
+    <div class="tcard" id="snowCard" hidden>
+      <div class="lhead"><span class="eyebrow">Snow · official report</span><small id="snowUpdated"></small></div>
+      <div class="wxtop snowtop"><b id="snowDepth">--</b><div><span id="snowQual"></span><small id="snowWhere"></small></div></div>
+      <div class="avrow" id="avRow"><i class="avdot" id="avDot"></i><span id="avTxt"></span></div>
+      <p class="note" id="avNote" style="margin:0" hidden></p>
+    </div>
     <div class="tcard">
       <span class="eyebrow">What to wear</span>
       <ul class="wear" id="wearList"></ul>
@@ -1421,6 +1431,17 @@ function distToSeg(p,a,b){ const P=xy(p),A=xy(a),B=xy(b),dx=B[0]-A[0],dy=B[1]-A[
 function distToLine(p,c){ if(c.length<2) return hav(p,c[0]); let m=1e9; for(let i=0;i<c.length-1;i++) m=Math.min(m,distToSeg(p,c[i],c[i+1])); return m; }
 function bboxOf(pts){ return pts.reduce((b,p)=>[Math.min(b[0],p[0]),Math.min(b[1],p[1]),Math.max(b[2],p[0]),Math.max(b[3],p[1])],[180,90,-180,-90]); }
 const hm = s => { const [h,m]=s.split(':').map(Number); return h*60+m; };
+/* minutes since midnight at the resort (Avoriaz and the Swiss side share Europe/Paris time), whatever the phone's clock says */
+const RESORT_TZ = CONFIG.tz || (CONFIG.liftFeed ? 'Europe/Paris' : '');
+let resortFmt=null, resortMemo=[0,0];
+function resortNow(){
+  if(typeof window.__QA_RESORT_MIN==='number') return window.__QA_RESORT_MIN;
+  const t=Date.now(); if(t-resortMemo[0] < 10000) return resortMemo[1];   /* asked for every edge while routing: work it out every 10 s */
+  const n=new Date(t); let m=n.getHours()*60+n.getMinutes();
+  if(RESORT_TZ){ try{ resortFmt = resortFmt || new Intl.DateTimeFormat('en-GB',{timeZone:RESORT_TZ, hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
+    const q=resortFmt.formatToParts(n); m=(+q.find(x=>x.type==='hour').value)*60 + (+q.find(x=>x.type==='minute').value); }catch(e){} }
+  resortMemo=[t,m]; return m;
+}
 const clockOf = ms => { const d=new Date(ms); return d.getHours()*60+d.getMinutes(); };
 const fmtHM = mins => Math.floor(mins/60)+':'+String(mins%60).padStart(2,'0');
 
@@ -2345,7 +2366,7 @@ function onFix(p){
   if(typeof gamesOnFix==='function') gamesOnFix(p, good);
   if(catching) return;
   renderStats();
-  if(st.fixes % 5 === 0){ persistSoon(); renderStep(); }
+  if(st.fixes % 5 === 0){ persistSoon(); renderStep(); autoReplan(); }
 }
 
 /* ---------- native iPhone app bridge (background GPS) ---------- */
@@ -2358,7 +2379,7 @@ window.__native = {
     catching = many;
     try{ for(const c of arr){ const f=follow; if(many) follow=false; onFix(c); follow=f; } } finally { catching=false; }
     const l=arr[arr.length-1]; setPill('GPS ±'+Math.round(l.acc)+' m', l.acc<=30?'live':'');
-    if(many){ persist(); renderStep(); if(follow) centerOn([l.lat,l.lon]); }
+    if(many){ persist(); renderStep(); autoReplan(); if(follow) centerOn([l.lat,l.lon]); }
     renderStats();
   },
   located(f){ if(mode==='gps' && st.last) return; showLocated(f); },
@@ -2549,6 +2570,14 @@ $('recapShare').onclick=async()=>{
 /* ---------- lift status (Intermaps feed behind the official Portes du Soleil map) ---------- */
 const LIFT_FEED = CONFIG.liftFeed || null;
 let liftStat = store.lifts || null;   // {t, last, by:{oid:status}, open, total}
+let cond = store.cond || null;        // the official report: {t, zones, hours:{oid:[opens, closes]}}
+/* a lift is judged from its official opening time plus 10 minutes; without published hours (the Swiss side), from 9:40 */
+const OPEN_DEFAULT = 9*60+30, OPEN_GRACE = 10;
+function liftOpensAt(bi){ const H=cond && cond.hours; if(!H || bi==null || !LIFTMAP[bi]) return null; let m=null;
+  for(const o of LIFTMAP[bi]){ const h=H[o]; if(h && h[0]){ const v=hm(h[0]); if(m==null || v<m) m=v; } } return m; }
+function judgedNow(bi){ const o=liftOpensAt(bi); return resortNow() >= (o!=null ? o : OPEN_DEFAULT) + OPEN_GRACE; }
+/* what to show: 'wait' = its opening time hasn't come yet, so whatever the feed says is not a closure */
+function shownSt(st, bi){ return st && st!=='open' && !judgedNow(bi) ? 'wait' : st; }
 function liftStatusOf(bi){
   if(!liftStat || !LIFTMAP[bi]) return null;
   const ss = LIFTMAP[bi].map(o=>liftStat.by[o]).filter(Boolean);
@@ -2557,7 +2586,7 @@ function liftStatusOf(bi){
 }
 /* only route around closures while the resort is actually running (not before the season) */
 function resortRunning(){ return !!(liftStat && liftStat.total && liftStat.open/liftStat.total >= 0.2 && Date.now()-liftStat.t < 3*3600e3); }
-function liftClosed(bi){ return resortRunning() && liftStatusOf(bi) && liftStatusOf(bi)!=='open'; }
+function liftClosed(bi){ return resortRunning() && judgedNow(bi) && liftStatusOf(bi) && liftStatusOf(bi)!=='open'; }
 function stepLiftBi(s){
   if(s.type!=='lift' || !s.coords || !s.coords.length) return -1;
   if(s._bi!=null) return s._bi;
@@ -2576,7 +2605,7 @@ async function fetchLifts(force){
     for(const l of d.lifts||[]){ const p=l.popup||{}; byName[String(p.oid)]=p.title||''; }
     for(const x of d.slopes||[]){ const p=x.popup||{}; const v=p.status||x.status; sl[String(p.oid)]=v; byName[String(p.oid)]=p.title||''; if(v==='open') slOpen++; }
     liftStat = {t:Date.now(), last:d.lastUpdate||'', by, open, soon, total:(d.lifts||[]).length, sl, slOpen, slTotal:(d.slopes||[]).length, byName};
-    store.lifts = liftStat; persist(); renderLifts(); renderStep(); sfxLiftCheck();
+    store.lifts = liftStat; persist(); renderLifts(); renderStep(); sfxLiftCheck(); autoReplan();
   }catch(e){ console.warn('lift status unavailable', e && e.message); renderLifts(); }
 }
 function prettyFeed(t){ t=String(t||'').trim(); if(!t || t!==t.toUpperCase()) return t; const small=new Set(['de','du','des','la','le','les','et','a','au','aux','sur','en','d','l']);
@@ -2603,9 +2632,9 @@ function slopeStatus(name, color, pt){
 function planSlopes(){ const seen=new Set(), out=[];
   steps.forEach(s=>{ if(s.type!=='run') return; (s.legs||[]).forEach(l=>{ const k=slNorm(l.name); if(!k || seen.has(k)) return; seen.add(k); out.push({name:l.name, color:l.color, st:slopeStatus(l.name, l.color, s.coords&&s.coords[0])}); }); });
   return out; }
-function runClosed(s){ return resortRunning() && s.type==='run' && (s.legs||[]).some(l=>{ const v=slopeStatus(l.name,l.color,s.coords&&s.coords[0]); return v && v!=='open'; }); }
+function runClosed(s){ return resortRunning() && judgedNow(null) && s.type==='run' && (s.legs||[]).some(l=>{ const v=slopeStatus(l.name,l.color,s.coords&&s.coords[0]); return v && v!=='open'; }); }
 let lineMemo={t:0, m:{}};
-function lineClosed(li){ const b=BG[li]; if(!b || b[0]!=='R' || !b[2] || !liftStat || !resortRunning()) return false;
+function lineClosed(li){ const b=BG[li]; if(!b || b[0]!=='R' || !b[2] || !liftStat || !resortRunning() || !judgedNow(null)) return false;
   if(lineMemo.t!==liftStat.t) lineMemo={t:liftStat.t, m:{}}; if(li in lineMemo.m) return lineMemo.m[li];
   const v=slopeStatus(b[2], b[1], b[3][b[3].length>>1]); return (lineMemo.m[li] = !!v && v!=='open'); }
 function planLifts(){ return steps.filter(s=>s.type==='lift').map(s=>({s, bi:stepLiftBi(s)})).filter((x,i,a)=>a.findIndex(y=>y.bi===x.bi)===i); }
@@ -2614,36 +2643,40 @@ function renderLifts(){
   const dot=$('wxLiftDot'); dot.className='ldot'; dot.hidden=false;
   if(!liftStat){ dot.hidden=true; $('wxLiftTxt').textContent=''; $('liftsPillTxt').textContent='& lifts'; $('liftsBig').textContent='No lift data yet'; $('liftsNote').textContent='Needs a connection. Checks every 15 minutes while the app is open.'; $('liftRows').textContent=''; return; }
   const running=resortRunning(), off = liftStat.open/Math.max(1,liftStat.total) < 0.2;
-  const pl = planLifts(), closed = pl.filter(x=>liftStatusOf(x.bi) && liftStatusOf(x.bi)!=='open').concat(planSlopes().filter(x=>x.st && x.st!=='open'));
+  const pl = planLifts(), bad = v => v && v!=='open' && v!=='wait';
+  const closed = off ? [] : pl.map(x=>({st:shownSt(liftStatusOf(x.bi), x.bi)})).concat(planSlopes().map(x=>({st:shownSt(x.st, null)}))).filter(x=>bad(x.st));
   /* the home button stays short: the dot says it, the guide reads it out on tap */
   const lp=$('liftsDot'); if(lp){ lp.className='ldot '+(off?'off':closed.length?'part':'ok'); }
   if(off){ dot.classList.add('off'); $('liftsPillTxt').textContent='& lifts'; $('wxLiftTxt').textContent=' · lifts shut'; }
-  else if(closed.length){ dot.classList.add('part'); const nC=closed.filter(x=>(x.st||liftStatusOf(x.bi))==='closed').length, t = nC ? nC+' shut' : closed.length+' opening';
+  else if(closed.length){ dot.classList.add('part'); const nC=closed.filter(x=>x.st==='closed').length, t = nC ? nC+' shut' : closed.length+' opening';
     $('liftsPillTxt').textContent=t; $('wxLiftTxt').textContent=' · '+t; }
   else { dot.classList.add('ok'); $('liftsPillTxt').textContent='& lifts'; $('wxLiftTxt').textContent=' · all open'; }
-  const lab=v=>!v ? 'no data' : v==='open' ? 'Open' : v==='soon' ? 'Opening soon' : 'Closed', cls=v=>v==='open'?'open':v==='soon'?'soon':v?'closed':'';
-  const items = pl.map(x=>({name:x.s.name, st:liftStatusOf(x.bi), kind:'lift'})).concat(planSlopes().map(x=>({name:x.name, st:x.st, kind:'run', color:x.color})));
-  const shut=items.filter(x=>x.st && x.st!=='open'), open=items.filter(x=>x.st==='open'), unknown=items.filter(x=>!x.st);
+  const lab=(v,x)=>!v ? 'no data' : v==='open' ? 'Open' : v==='wait' ? (x && x.opens!=null ? 'Opens '+fmtHM(x.opens) : 'Not open yet') : v==='soon' ? 'Opening soon' : 'Closed', cls=v=>v==='open'?'open':(v==='soon'||v==='wait')?'soon':v?'closed':'';
+  /* before the resort runs: what the resort publishes for the day. Running: each item judged after its own opening time */
+  const raw = pl.map(x=>({name:x.s.name, st:liftStatusOf(x.bi), kind:'lift', bi:x.bi, opens:liftOpensAt(x.bi)})).concat(planSlopes().map(x=>({name:x.name, st:x.st, kind:'run', color:x.color, bi:null})));
+  const items = off ? raw : raw.map(x=>({...x, st:shownSt(x.st, x.bi)}));
+  const shut=items.filter(x=>bad(x.st)), open=items.filter(x=>x.st==='open'), waiting=items.filter(x=>x.st==='wait'), unknown=items.filter(x=>!x.st);
   const nClosed=shut.filter(x=>x.st==='closed').length, nSoon=shut.length-nClosed;
   /* before the lifts open (early morning, evening): most of the area is marked as opening, nothing is running yet */
   const soonAll = liftStat.soon!=null ? liftStat.soon : Object.values(liftStat.by||{}).filter(v=>v==='in_preparation').length, preopen = off && soonAll/Math.max(1,liftStat.total) >= 0.2;
   if(preopen) $('wxLiftTxt').textContent=' · not open';
   /* today's plan first: what's shut, everything else folded */
-  $('liftsBig').textContent = preopen ? 'Lifts not open yet' : off ? 'The lifts are closed' : shut.length ? [nClosed ? nClosed+' closed' : '', nSoon ? nSoon+' opening soon' : ''].filter(Boolean).join(' · ')+' on today’s plan' : 'All of today’s plan is open';
+  $('liftsBig').textContent = preopen ? 'Lifts not open yet' : off ? 'The lifts are closed' : shut.length ? [nClosed ? nClosed+' closed' : '', nSoon ? nSoon+' opening soon' : ''].filter(Boolean).join(' · ')+' on today’s plan' : waiting.length ? waiting.length+' not open yet on today’s plan' : 'All of today’s plan is open';
   const when = new Date(liftStat.t); $('liftsUpdated').textContent='checked '+when.getHours()+':'+String(when.getMinutes()).padStart(2,'0')+(Date.now()-liftStat.t > 60*60e3 ? ' · out of date' : '');
   $('liftsNote').textContent = preopen ? nSoon+' on today’s plan set to open'+(nClosed ? ' · '+nClosed+' closed today' : '')+'.' : off ? 'Nothing is set to open right now.'
-    : shut.length ? 'Plan from here goes around what isn’t open.' : open.length+' lifts and runs, all good.';
+    : shut.length ? 'Plan from here goes around what isn’t open.' : waiting.length ? 'Each lift is judged after its official opening time.' : open.length+' lifts and runs, all good.';
+  { const au=(store.days[dayKey(DAY.day)]||{}).auto; if(au && au.txt && !off) $('liftsNote').textContent = au.txt+' '+$('liftsNote').textContent; }
   const box=$('liftRows'); box.textContent='';
   const row=(x)=>{ const r=document.createElement('div'); r.className='lrow';
     const a=document.createElement('span'); if(x.kind==='run'){ const i=document.createElement('i'); i.className='lpiste '+(x.color||''); a.appendChild(i); } a.append(x.name);
-    const b=document.createElement('span'); b.textContent=lab(x.st); b.className=cls(x.st); r.append(a,b); return r; };
+    const b=document.createElement('span'); b.textContent=lab(x.st, x); b.className=cls(x.st); r.append(a,b); return r; };
   const fold=(title, list, open_)=>{ const d=document.createElement('details'); d.className='lfold'; if(open_) d.open=true; const sm=document.createElement('summary'); sm.textContent=title; d.appendChild(sm); list.forEach(x=>d.appendChild(x)); return d; };
   const head=t=>{ const h=document.createElement('div'); h.className='lsub'; h.textContent=t; return h; };
   box.appendChild(head('Today’s plan'));
   if(!off) shut.forEach(x=>box.appendChild(row(x)));
   else if(preopen) shut.filter(x=>x.st==='closed').forEach(x=>box.appendChild(row(x)));   /* what won't open today, up front */
-  const rest = preopen ? items.filter(x=>x.st!=='closed') : off ? items : open.concat(unknown);
-  if(rest.length) box.appendChild(fold(preopen ? rest.length+' set to open or no data' : off ? 'All '+items.length+' lifts and runs on today’s plan' : open.length+' open'+(unknown.length?' · '+unknown.length+' no data':''), rest.map(row), false));
+  const rest = preopen ? items.filter(x=>x.st!=='closed') : off ? items : open.concat(waiting, unknown);
+  if(rest.length) box.appendChild(fold(preopen ? rest.length+' set to open or no data' : off ? 'All '+items.length+' lifts and runs on today’s plan' : open.length+' open'+(waiting.length?' · '+waiting.length+' not open yet':'')+(unknown.length?' · '+unknown.length+' no data':''), rest.map(row), false));
   /* the whole area: a one-line summary that opens into each resort */
   box.appendChild(head('Whole area'));
   const L=liftStat.byName||{}, groups={};
@@ -2671,6 +2704,36 @@ async function fetchWx(force){
   catch(e){ console.warn('weather unavailable', e && e.message); }
   renderWx();
 }
+/* ---------- the official snow report: depth, quality, avalanche risk (read from the resorts' live page by a scheduled job) ---------- */
+const COND_URL = CONFIG.liftFeed ? (CONFIG.condFeed || 'https://raw.githubusercontent.com/alonmaltzov/ski-nav/live/conditions.json') : null;
+const COND_ZONE = {avoriaz:'Sommet du domaine', avo_north:'Sommet du domaine', avo_south:'Sommet du domaine', morzine:'Sommet du domaine', all:'Sommet du domaine',
+  crosets:'Planachaux', champoussin:'Planachaux', swiss_south:'Planachaux', swiss_north:'Planachaux', chatel:'Chatel - sommet', torgon:'Chatel - sommet'};
+const COND_NAME = {'Sommet du domaine':'Avoriaz summit', 'Planachaux':'Les Crosets, Planachaux', 'Chatel - sommet':'Châtel summit'};
+const AV_WORD = ['', 'Low', 'Moderate', 'Considerable', 'High', 'Very high'];   /* the European avalanche danger scale */
+async function fetchCond(force){
+  if(!COND_URL) return;
+  if(!force && cond && Date.now()-cond.got < 30*60e3) return;
+  try{ const d=await (await fetch(COND_URL+'?t='+Math.floor(Date.now()/3e5), {cache:'no-store'})).json();
+    if(d && d.t && Array.isArray(d.zones) && d.zones.length){ cond={got:Date.now(), t:d.t, zones:d.zones, hours:d.hours||{}}; store.cond=cond; persist(); } }
+  catch(e){ console.warn('snow report unavailable', e && e.message); }
+  renderCond();
+}
+/* the zone for the area of today's plan; Avoriaz summit when the resorts publish none closer */
+function condZone(){ if(!cond || !cond.zones) return null; const want=COND_ZONE[DAY && DAY.sector] || 'Sommet du domaine';
+  return cond.zones.find(z=>z.zone===want) || cond.zones.find(z=>z.zone==='Sommet du domaine') || null; }
+function renderCond(){
+  const card=$('snowCard'); if(!card) return; const z=condZone();
+  if(!COND_URL || !z || z.snow_cm==null){ card.hidden=true; return; }
+  card.hidden=false;
+  $('snowDepth').textContent = units==='imp' ? Math.round(z.snow_cm/2.54)+' in' : z.snow_cm+' cm';
+  $('snowQual').textContent = z.snow_quality ? z.snow_quality+' snow' : 'Snow depth';
+  $('snowWhere').textContent = (COND_NAME[z.zone]||z.zone)+(z.alt_m ? ' · '+(units==='imp' ? Math.round(z.alt_m*3.281).toLocaleString('en-US')+' ft' : z.alt_m.toLocaleString('en-US')+' m') : '');
+  const a = z.avalanche>=1 && z.avalanche<=5 ? z.avalanche : 0;
+  $('avRow').hidden = !a; if(a){ $('avDot').className='avdot av'+a; $('avTxt').textContent='Avalanche risk '+a+'/5 · '+AV_WORD[a]; }
+  $('avNote').hidden = a < 3; if(a >= 3) $('avNote').textContent='Stay on open, marked runs today.';
+  const when=new Date(cond.t), sameDay = when.toDateString()===new Date().toDateString();
+  $('snowUpdated').textContent = 'read '+(sameDay ? '' : 'yesterday ')+when.getHours()+':'+String(when.getMinutes()).padStart(2,'0')+(Date.now()-cond.t > 3*3600e3 ? ' · out of date' : '');
+}
 const tUnit = c => units==='imp' ? Math.round(c*9/5+32)+'°F' : Math.round(c)+'°';
 const wUnit = k => units==='imp' ? Math.round(k*0.6214)+' mph' : Math.round(k)+' km/h';
 function wearFor(w){
@@ -2697,8 +2760,9 @@ function renderWx(){
   [['Wind', wUnit(n.wind_speed_10m)+(d.wind_gusts_10m_max?' (gusts '+wUnit(d.wind_gusts_10m_max)+')':'')], ['New snow', (d.snowfall_sum||0)>0 ? (units==='imp'?(d.snowfall_sum/2.54).toFixed(1)+' in':Math.round(d.snowfall_sum)+' cm') : 'none'], ['UV', Math.round(d.uv_index_max||0)]]
     .forEach(([k,v])=>{ const s=document.createElement('span'); s.textContent=k+': '+v; row.appendChild(s); });
   const ul=$('wearList'); ul.textContent=''; wearFor(wx).forEach(t=>{ const li=document.createElement('li'); li.textContent=t; ul.appendChild(li); });
+  renderCond();
 }
-function openToday(){ renderWx(); renderLifts(); $('todaySheet').hidden=false; fetchWx(false); fetchLifts(false); }
+function openToday(){ renderWx(); renderLifts(); renderCond(); $('todaySheet').hidden=false; fetchWx(false); fetchLifts(false); fetchCond(false); }
 $('liftsPill').onclick=liftCheck;
 /* the Lifts button: opens the lift list, plays the clip, then the guide reads the status. Every tap. */
 async function liftCheck(){
@@ -2710,25 +2774,26 @@ async function liftCheck(){
   let line, shut=[];
   if(!liftStat) line='No signal for lift status. Try again in a bit.';
   else if(!resortRunning()){ const n=liftStat.soon!=null ? liftStat.soon : 0; line = n/Math.max(1,liftStat.total) >= 0.2 ? 'The lifts aren’t open yet. '+n+' are set to open.' : 'The lifts are closed right now.'; }
-  else { shut=planLifts().map(x=>({s:x.s, st:liftStatusOf(x.bi)})).filter(x=>x.st && x.st!=='open').concat(planSlopes().filter(x=>x.st && x.st!=='open').map(x=>({s:{name:x.name}, st:x.st})));
+  else { const all=planLifts().map(x=>({s:x.s, st:shownSt(liftStatusOf(x.bi), x.bi)})).concat(planSlopes().map(x=>({s:{name:x.name}, st:shownSt(x.st, null)})));
+    shut=all.filter(x=>x.st && x.st!=='open' && x.st!=='wait'); const later=all.filter(x=>x.st==='wait').length;
     const shutC=shut.filter(x=>x.st==='closed');
     line = shutC.length ? (shutC.length===1 ? shutC[0].s.name+' is shut. Plan from here fixes it.' : shutC.length+' things on the plan are shut: '+shutC.slice(0,3).map(x=>x.s.name).join(', ')+'. Plan from here fixes it.')
          : shut.length ? (shut.length===1 ? shut[0].s.name+' isn’t open yet.' : shut.length+' things on the plan aren’t open yet: '+shut.slice(0,3).map(x=>x.s.name).join(', ')+'.')+' Check again in a bit, or Plan from here goes around.'
-                       : 'Everything on today’s plan is open. Go.'; }
+                       : later ? 'Nothing on today’s plan is shut. '+later+' open later this morning.' : 'Everything on today’s plan is open. Go.'; }
   renderLifts();
   try{ speak([line]); }catch(e){}
   return line;
 }
 $('closeToday').onclick=()=>{ $('todaySheet').hidden=true; };
 $('todaySheet').onclick=e=>{ if(e.target.id==='todaySheet') $('todaySheet').hidden=true; };
-$('todayRefresh').onclick=()=>{ fetchWx(true); fetchLifts(true); };
+$('todayRefresh').onclick=()=>{ fetchWx(true); fetchLifts(true); fetchCond(true); };
 /* while the app is open: lifts and slopes every 15 minutes (8:00 to 18:00), weather every 30; and right away
    when the app comes back on screen, so a phone out of a pocket never shows an old check for long */
-document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible'){ fetchWx(false); fetchLifts(false); } });
-setInterval(()=>{ if(document.visibilityState!=='visible') return; const h=new Date().getHours(); if(h>=8 && h<18) fetchLifts(false); fetchWx(false); }, 5*60e3);
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible'){ fetchWx(false); fetchLifts(false); fetchCond(false); } });
+setInterval(()=>{ if(document.visibilityState!=='visible') return; const h=Math.floor(resortNow()/60); if(h>=8 && h<18) fetchLifts(false); fetchWx(false); fetchCond(false); }, 5*60e3);
 /* back on wifi or signal: check right away (if the last check is 10+ minutes old) */
 addEventListener('online', ()=>{ if(!liftStat || Date.now()-liftStat.t > 10*60e3) fetchLifts(true); });
-renderWx(); renderLifts(); fetchWx(false); fetchLifts(false);
+renderWx(); renderLifts(); renderCond(); fetchWx(false); fetchLifts(false); fetchCond(false);
 
 /* ---------- Plan from here: route from where you are back into the plan, on the phone ---------- */
 const DCOL={nov:'green',eas:'blue',int:'red',adv:'black',exp:'black'};
@@ -2854,7 +2919,7 @@ function planFromHere(opts){
   }
   if(!best){ say('No way back into today\u2019s plan from here (lifts closed or too far). Free ski, or head to '+DAY.end.name+'.'); return null; }
   const routed = pathSteps(D, best.v, p);
-  const now = new Date(), t0 = now.getHours()*60+now.getMinutes();
+  const t0 = resortNow();
   let t=t0; const rest = steps.slice(best.k).map(s=>({...s}));
   routed.forEach(s=>{ s.at=fmtHM(Math.round(t)%1440); t += (s.type==='lift' ? 4+s.len/270 : s.len/(CONFIG.flat?84:300)); });
   const shift = rest.length && rest[0].at ? Math.round(t) - hm(rest[0].at) : 0;
@@ -2866,6 +2931,58 @@ function planFromHere(opts){
   showPlanNote(routed.length ? 'New route from where you are: '+routed.length+' step'+(routed.length>1?'s':'')+' (about '+Math.max(1,Math.round(best.c/60))+' min), then back on the plan at '+(target ? stepLabel(target).replace(/^(Ski|Take) /,'') : DAY.end.name)+'. They start at step '+(cur+1)+' below.' : 'You\u2019re already on the plan. Next up: '+stepLabel(steps[cur])+'.');
   return {routed:routed.length, rejoin:best.k, minutes:Math.round(best.c/60)};
 }
+/* While tracking: when something in the next four steps is closed (judged after its opening time), drop it and
+   re-route the gap over open lifts and runs. Steps further ahead are left alone: they get their own check when
+   they come up, so a lift that opens late is still in the plan by the time you reach it. */
+function stepClosed(s){ return (s.type==='lift' && liftClosed(stepLiftBi(s))) || (s.type==='run' && runClosed(s)); }
+let autoSig='', autoBusy=false;
+function autoReplan(){
+  if(autoBusy || mode!=='gps' || !steps || cur>=steps.length-1) return null;
+  try{
+    if(!resortRunning()) return null;
+    const H=4, ahead=steps.slice(cur, cur+H).filter(s=>s.type!=='end' && stepClosed(s));
+    if(!ahead.length){ autoSig=''; return null; }
+    const sig=cur+'@'+ahead.map(s=>s.type+':'+s.name).join('|'); if(sig===autoSig) return null; autoSig=sig;
+    autoBusy=true;
+    if(!RG) RG=buildGraph();
+    const startsNear = (pt, r) => near(pt, r||150, v=>BG[RG.vLine[v]][0]==='R' || RG.vIdx[v]===0);
+    const dur = s => s.type==='lift' ? 4+s.len/270 : s.len/(CONFIG.flat?84:300);
+    const startOf = s => [s.coords[0][0], s.coords[0][1]], endOf = s => { const c=s.coords; return [c[c.length-1][0], c[c.length-1][1]]; };
+    const isShut = (s,k) => s.type!=='end' && stepClosed(s);
+    /* from pos, the best later step to rejoin the plan at (never a closed one): shortest way there, a little extra for every step skipped */
+    const bridge = (pos, k, r) => { const src=startsNear(pos, r).map(([v,d])=>[v, 10+d/RG.walkV]); if(!src.length) return null; const D=dijkstra(src); let best=null;
+      const cand = j => { const s=steps[j]; if(isShut(s,j)) return; for(const [v] of near(startOf(s), s.type==='end'?80:40, v=> s.type==='lift' ? (BG[RG.vLine[v]][0]==='L' && RG.vIdx[v]===0) : RG.usable(v))){ const q=D.dist[v]; if(!isFinite(q)) continue; const score=q+240*(j-k); if(!best || score<best.score) best={j,v,q,score,D}; } };
+      for(let j=k; j<Math.min(steps.length, k+30); j++) cand(j); if(steps.length-1 >= k+30) cand(steps.length-1);
+      return best; };
+    let pos=myPos(); if(!pos || !startsNear(pos).length) pos=startOf(steps[cur]);
+    const kept=[], dropped=[]; let gap=false, k=cur, ok=true, guard=0;
+    while(k<steps.length && guard++<2000){ const s=steps[k];
+      if(k<cur+H && isShut(s,k)){ dropped.push(s); gap=true; k++; continue; }
+      if(!gap || hav(pos, startOf(s)) <= 60){ gap=false; kept.push({s, routed:[], from:pos}); pos=endOf(s); k++; continue; }
+      const b=bridge(pos, k) || bridge(pos, k, 400);   /* nothing from right here: a short walk to the next run or lift (a village, a plateau) */
+      if(b){ for(let j=k; j<b.j; j++) dropped.push(steps[j]); kept.push({s:steps[b.j], routed:pathSteps(b.D, b.v, pos), from:pos}); pos=endOf(steps[b.j]); k=b.j+1; gap=false; continue; }
+      /* a dead end: the step before only leads to what's closed. Take it out too and try from where it started */
+      if(kept.length){ const last=kept.pop(); dropped.push(last.s); pos=last.from; continue; }
+      ok=false; break;
+    }
+    const out=[]; let tcur=resortNow(), shift=0, routedN=0;
+    for(const e of kept){ const s=e.s;
+      if(e.routed.length){ e.routed.forEach(r=>{ r.at=fmtHM(Math.round(tcur)%1440); tcur+=dur(r); out.push(r); }); routedN+=e.routed.length; if(s.at) shift=Math.round(tcur)-hm(s.at); }
+      const n={...s}; if(s.at && s.type!=='end'){ const a=hm(s.at)+shift; n.at=fmtHM(((a%1440)+1440)%1440); tcur=a+dur(s); } else if(s.type!=='end') tcur+=dur(s);
+      out.push(n); }
+    const names=[...new Set(ahead.map(s=>s.name))];
+    if(!ok || out.filter(s=>s.type!=='end').length===0){ toast((names[0]||'Part of the plan')+' is not open and there’s no way around it on today’s plan. Free ski, or head to '+DAY.end.name+'.'); return null; }
+    /* a link lift can carry most of the day behind it, and it may only be late: say so and leave the plan alone */
+    if(dropped.length > Math.max(8, 0.4*(steps.length-1-cur))){ toast((names[0]||'A lift')+' is not open and most of today’s plan is behind it. The plan is unchanged: check again in a bit, or pick another day.'); return null; }
+    const dk=dayKey(DAY.day); store.days[dk]=store.days[dk]||{}; const hh=fmtHM(resortNow());
+    const what=(names.length>2 ? names.slice(0,2).join(', ')+' and '+(names.length-2)+' more' : names.join(' and '))+(names.length>1 ? ' are' : ' is')+' not open';
+    store.days[dk].auto={at:hh, txt:'Plan updated '+hh+': '+what+'.', names};
+    applySteps(steps.slice(0,cur).concat(out), cur);
+    toast('Plan updated: '+what+'. Next: '+stepLabel(steps[cur]).replace(/^(Ski|Take) /,'')+'.');
+    return {dropped:dropped.length, routed:routedN, names};
+  }catch(e){ console.warn('plan update failed', e && e.message); return null; }
+  finally{ autoBusy=false; }
+}
 function applySteps(list, at){
   steps = list.map((s,k)=>({...s, i:k}));
   if(steps[steps.length-1].type!=='end') steps.push({type:'end', name:DAY.end.name, coords:[[DAY.end.lat,DAY.end.lon,null]], len:0, i:steps.length, at:DAY.arrive});
@@ -2873,7 +2990,7 @@ function applySteps(list, at){
   const k=dayKey(DAY.day); store.days[k]=store.days[k]||{}; store.days[k].steps = steps.filter(s=>s.type!=='end').map(({i,_bi,...s})=>s);
   persist(); buildMarkers(); drawRoute(); renderStep(); nativeStepKey=null; nativeStep(); sendPlanToWatch(); renderLifts();
 }
-function resetPlan(){ const k=dayKey(DAY.day); if(store.days[k]) delete store.days[k].steps; const c=cur; loadDayKeep(); toast('Back to the original plan.'); }
+function resetPlan(){ const k=dayKey(DAY.day); if(store.days[k]){ delete store.days[k].steps; delete store.days[k].auto; } autoSig=''; const c=cur; loadDayKeep(); toast('Back to the original plan.'); }
 function loadDayKeep(){ const c=cur, keep={dist:st.dist,vert:st.vert,max:st.max,elapsed:st.elapsed,trail:st.trail}; loadDay(di); Object.assign(st,keep); cur=Math.min(c,steps.length-1); persist(); buildMarkers(); drawRoute(); renderStep(); nativeStepKey=null; nativeStep(); sendPlanToWatch(); }
 $('replanBtn').onclick=()=>{ playSfx('steps'); planFromHere(); };
 $('replan2').onclick=()=>planFromHere();
@@ -3521,7 +3638,7 @@ function sfxToday(){
 function sfxLiftCheck(){
   try{
     if(!liftStat || !resortRunning() || liftStat.open/Math.max(1,liftStat.total) < 0.2) return;
-    const d=todayStr(), shut=planLifts().filter(x=>{ const v=liftStatusOf(x.bi); return v && v!=='open'; }).map(x=>String(x.bi)).concat(planSlopes().filter(x=>x.st && x.st!=='open').map(x=>'r:'+slNorm(x.name)));
+    const d=todayStr(), shut=planLifts().filter(x=>{ const v=shownSt(liftStatusOf(x.bi), x.bi); return v && v!=='open' && v!=='wait'; }).map(x=>String(x.bi)).concat(planSlopes().filter(x=>{ const v=shownSt(x.st, null); return v && v!=='open' && v!=='wait'; }).map(x=>'r:'+slNorm(x.name)));
     const seen = store.liftsShut && store.liftsShut.d===d ? store.liftsShut.bi : [];
     const fresh = shut.filter(b=>!seen.includes(b));
     store.liftsShut={d, bi:[...new Set(seen.concat(shut))]}; persist();
@@ -3768,7 +3885,7 @@ tellNative(); groupLoop(); refreshGroup(); renderFriendsPill();
 { const q=new URLSearchParams(location.search).get('join') || (location.hash.match(/join=([A-Za-z0-9-]+)/)||[])[1]; if(q) setTimeout(()=>startJoin(q), 300); }
 
 /* expose for automated tests */
-window.__ski = { map, st, showPass, passKey, passNudgeCheck, _slopemap:n=>(slopeEntries(n)||[]).map(x=>x[1]), planSlopes, slopeStatus, slNorm, liftCheck, daySwiss, renderKingBtn, tour, tourShow, tourEnd, sfx, playSfx, sfxToday, sfxLiftCheck, sfxKeys:()=>Object.keys(SFX_DATA), sfxSrc:k=>SFX_DATA[k], planLiftOids:()=>planLifts().map(x=>LIFTMAP[x.bi]||[]), get steps(){return steps;}, get cur(){return cur;}, get di(){return di;}, startSim, stopSim, onFix, setX:x=>simX=x, selectDay, groupStats, openProgress, closeProgress, get games(){return games;}, stopPlan, fireStop, showKing, showBorder, gamesOnFix, renderGames, tellGamesNative, panoView, skied:()=>skiedWays.size, recap:openRecap, openBrief, openAsk, buildBrief, askQ:q=>ask(q.toLowerCase()), showOnb, routeData, dailySet, trailFC, startJoin, refreshGroup, routeTo, get grp(){return grp;}, get gview(){return gview;}, openPick, get gstate(){return gstate;}, setGstate(g){ gstate=g; }, matchFix, get match(){return st.match;}, _mode(m){ mode=m; }, setSun, planFromHere, applySteps, get liftStat(){return liftStat;}, set liftStat(v){liftStat=v;}, renderLifts, wearFor, resetPlan, setWx(v){ wx=v; renderWx(); } };
+window.__ski = { resortNow, autoReplan, liftOpensAt, stepClosed, judgedNow, stepOids:k=>LIFTMAP[stepLiftBi(steps[k])]||[], map, st, showPass, passKey, passNudgeCheck, _slopemap:n=>(slopeEntries(n)||[]).map(x=>x[1]), planSlopes, slopeStatus, slNorm, liftCheck, daySwiss, renderKingBtn, tour, tourShow, tourEnd, sfx, playSfx, sfxToday, sfxLiftCheck, sfxKeys:()=>Object.keys(SFX_DATA), sfxSrc:k=>SFX_DATA[k], planLiftOids:()=>planLifts().map(x=>LIFTMAP[x.bi]||[]), get steps(){return steps;}, get cur(){return cur;}, get di(){return di;}, startSim, stopSim, onFix, setX:x=>simX=x, selectDay, groupStats, openProgress, closeProgress, get games(){return games;}, stopPlan, fireStop, showKing, showBorder, gamesOnFix, renderGames, tellGamesNative, panoView, skied:()=>skiedWays.size, recap:openRecap, openBrief, openAsk, buildBrief, askQ:q=>ask(q.toLowerCase()), showOnb, routeData, dailySet, trailFC, startJoin, refreshGroup, routeTo, get grp(){return grp;}, get gview(){return gview;}, openPick, get gstate(){return gstate;}, setGstate(g){ gstate=g; }, matchFix, get match(){return st.match;}, _mode(m){ mode=m; }, setSun, planFromHere, applySteps, get liftStat(){return liftStat;}, set liftStat(v){liftStat=v;}, renderLifts, wearFor, resetPlan, setWx(v){ wx=v; renderWx(); } };
 
 renderUnits(); renderDayBar(); renderStats(); renderStep(); applyView(); renderHome(); applySun();
 /* android: phone voice labels, no Personal Voice */
