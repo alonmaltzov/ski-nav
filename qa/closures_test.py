@@ -30,7 +30,7 @@ async def main():
         # ---------- resort time, with the phone on New York time ----------
         ctx = await b.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=2, is_mobile=True, has_touch=True, timezone_id='America/New_York')
         await ctx.add_init_script(INIT)
-        await ctx.route('**/winter.intermaps.com/**', feed); await ctx.route('**/api.open-meteo.com/**', weather); await ctx.route('**/raw.githubusercontent.com/**', report)
+        await ctx.route('**/winter.intermaps.com/**', feed); await ctx.route('**/api.open-meteo.com/**', weather); await ctx.route('**/raw.githubusercontent.com/**', report); await ctx.route('**/*.workers.dev/**', report)
         pg = await ctx.new_page(); errs = []
         pg.on('pageerror', lambda e: errs.append(str(e)))
         await pg.goto('file://' + os.path.join(ROOT, 'index.html')); await pg.wait_for_function(READY, timeout=60000)

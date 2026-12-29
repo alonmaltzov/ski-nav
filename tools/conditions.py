@@ -44,7 +44,7 @@ def problems(zones):
 
 # ---- official opening hours per lift (the resort pages list them; the Swiss side and Les Gets do not) ----
 HOURS_PAGES = ['avoriaz-1800-ski-lifts', 'chatel-ski-lifts', 'morzine-ski-lifts', 'ski-lifts-la-chapelle-dabondance']
-HOURS_URL = 'https://en.portesdusoleil.com/in-winter/slope-and-lift-openings/%s/'
+HOURS_URL = 'https://en.portesdusoleil.com/in-winter/openings-slopes-and-lifts/%s/'   # the site moved these pages on Dec 29 (the old address redirects)
 LIFT_FEED = 'https://winter.intermaps.com/portes_du_soleil/data?lang=en'
 LIVE_JSON = 'https://raw.githubusercontent.com/alonmaltzov/ski-nav/live/conditions.json'
 TYPE = r'^(tk|tks|td\s?\d*|tsd\s?\d*|ts\s?\d*|tlc|tph|tc|tcd\s?\d*|tsf\s?\d*|tb|tsc|fun|tpv|ta|tapis)\b\s*'

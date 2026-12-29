@@ -2704,8 +2704,11 @@ async function fetchWx(force){
   catch(e){ console.warn('weather unavailable', e && e.message); }
   renderWx();
 }
-/* ---------- the official snow report: depth, quality, avalanche risk (read from the resorts' live page by a scheduled job) ---------- */
-const COND_URL = CONFIG.liftFeed ? (CONFIG.condFeed || 'https://raw.githubusercontent.com/alonmaltzov/ski-nav/live/conditions.json') : null;
+/* ---------- the official snow report: depth, quality, avalanche risk (read from the resorts' live page every 30 minutes) ----------
+   Two independent copies of the same report: a Cloudflare Worker (worker/ in the repo) and the GitHub job's file. The one read last wins. */
+const COND_URLS = CONFIG.liftFeed ? (CONFIG.condFeed ? [CONFIG.condFeed] : ['https://ski-paz-snow.alonworkmaltzov.workers.dev/conditions.json',
+  'https://raw.githubusercontent.com/alonmaltzov/ski-nav/live/conditions.json']) : null;
+const COND_URL = COND_URLS && COND_URLS[0];
 const COND_ZONE = {avoriaz:'Sommet du domaine', avo_north:'Sommet du domaine', avo_south:'Sommet du domaine', morzine:'Sommet du domaine', all:'Sommet du domaine',
   crosets:'Planachaux', champoussin:'Planachaux', swiss_south:'Planachaux', swiss_north:'Planachaux', chatel:'Chatel - sommet', torgon:'Chatel - sommet'};
 const COND_NAME = {'Sommet du domaine':'Avoriaz summit', 'Planachaux':'Les Crosets, Planachaux', 'Chatel - sommet':'Châtel summit'};
@@ -2713,9 +2716,13 @@ const AV_WORD = ['', 'Low', 'Moderate', 'Considerable', 'High', 'Very high'];   
 async function fetchCond(force){
   if(!COND_URL) return;
   if(!force && cond && Date.now()-cond.got < 30*60e3) return;
-  try{ const d=await (await fetch(COND_URL+'?t='+Math.floor(Date.now()/3e5), {cache:'no-store'})).json();
-    if(d && d.t && Array.isArray(d.zones) && d.zones.length){ cond={got:Date.now(), t:d.t, zones:d.zones, hours:d.hours||{}}; store.cond=cond; persist(); } }
-  catch(e){ console.warn('snow report unavailable', e && e.message); }
+  const got = (await Promise.all(COND_URLS.map(async u=>{
+    try{ const d=await (await fetch(u+'?t='+Math.floor(Date.now()/3e5), {cache:'no-store', signal:(AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined)})).json();
+      return d && d.t && Array.isArray(d.zones) && d.zones.length ? d : null; }
+    catch(e){ return null; } }))).filter(Boolean).sort((a,b)=>b.t-a.t);
+  if(got.length){ const d=got[0], h=got.find(x=>x.hours && Object.keys(x.hours).length);   /* opening hours: the newest copy that has them, else the ones already known */
+    cond={got:Date.now(), t:d.t, zones:d.zones, hours:(h && h.hours) || (cond && cond.hours) || {}}; store.cond=cond; persist(); }
+  else console.warn('snow report unavailable');
   renderCond();
 }
 /* the zone for the area of today's plan; Avoriaz summit when the resorts publish none closer */

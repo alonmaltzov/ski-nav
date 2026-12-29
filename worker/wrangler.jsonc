@@ -1,0 +1,16 @@
+// The snow report Worker as deployed on Cloudflare (account "Alonworkmaltzov@gmail.com's Account").
+// Address: https://ski-paz-snow.alonworkmaltzov.workers.dev/conditions.json
+// To redeploy after a change: `npx wrangler deploy` from this folder (needs a Cloudflare login), or ask Claude,
+// which deploys the same two files through the Cloudflare connector.
+{
+  "name": "ski-paz-snow",
+  "main": "index.mjs",
+  "compatibility_date": "2026-12-29",
+  "workers_dev": true,
+  "preview_urls": false,
+  "kv_namespaces": [{ "binding": "SNOW", "id": "dced24a6e1f34a7eaec1018c9423a116" }],
+  // the snow report at :07 and :37, one lift-hours step at the other minutes until the day's hours are in (UTC, all day).
+  // Free plan: 144 runs and about 55 KV writes a day; the limits are 100,000 requests and 1,000 writes.
+  "triggers": { "crons": ["7,37 * * * *", "17,27,47,57 * * * *"] },
+  "observability": { "enabled": true }
+}
