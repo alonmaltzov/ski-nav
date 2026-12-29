@@ -327,6 +327,10 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .wxtop span{display:block;font-weight:700;font-size:1.1rem}
 .wxtop small{display:block;color:var(--muted);font-size:.95rem}
 .wxrow{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--muted);font-size:.95rem}
+.snowtop b{font-size:2.1rem;white-space:nowrap}
+.avrow{display:flex;align-items:center;gap:8px;font-weight:700;font-size:1.02rem}
+.avdot{width:13px;height:13px;border-radius:50%;background:#9ca3af;flex:none;box-shadow:0 0 0 1px rgba(0,0,0,.18) inset}
+.avdot.av1{background:#7bc043}.avdot.av2{background:#f7d038}.avdot.av3{background:#f58220}.avdot.av4{background:#e0262d}.avdot.av5{background:#7a0c10}
 .wear{margin:0;padding-left:20px;display:grid;gap:4px;font-size:1rem}
 .lhead{display:flex;justify-content:space-between;align-items:baseline}
 .lhead small{color:var(--muted)}
@@ -1221,6 +1225,12 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
     <div class="tcard" id="wxCard">
       <div class="wxtop"><b id="wxTemp">--</b><div><span id="wxCond">Loading weather…</span><small id="wxRange"></small></div></div>
       <div class="wxrow" id="wxRow"></div>
+    </div>
+    <div class="tcard" id="snowCard" hidden>
+      <div class="lhead"><span class="eyebrow">Snow · official report</span><small id="snowUpdated"></small></div>
+      <div class="wxtop snowtop"><b id="snowDepth">--</b><div><span id="snowQual"></span><small id="snowWhere"></small></div></div>
+      <div class="avrow" id="avRow"><i class="avdot" id="avDot"></i><span id="avTxt"></span></div>
+      <p class="note" id="avNote" style="margin:0" hidden></p>
     </div>
     <div class="tcard">
       <span class="eyebrow">What to wear</span>
@@ -2671,6 +2681,37 @@ async function fetchWx(force){
   catch(e){ console.warn('weather unavailable', e && e.message); }
   renderWx();
 }
+/* ---------- the official snow report: depth, quality, avalanche risk (read from the resorts' live page by a scheduled job) ---------- */
+const COND_URL = CONFIG.liftFeed ? (CONFIG.condFeed || 'https://raw.githubusercontent.com/alonmaltzov/ski-nav/live/conditions.json') : null;
+const COND_ZONE = {avoriaz:'Sommet du domaine', avo_north:'Sommet du domaine', avo_south:'Sommet du domaine', morzine:'Sommet du domaine', all:'Sommet du domaine',
+  crosets:'Planachaux', champoussin:'Planachaux', swiss_south:'Planachaux', swiss_north:'Planachaux', chatel:'Chatel - sommet', torgon:'Chatel - sommet'};
+const COND_NAME = {'Sommet du domaine':'Avoriaz summit', 'Planachaux':'Les Crosets, Planachaux', 'Chatel - sommet':'Châtel summit'};
+const AV_WORD = ['', 'Low', 'Moderate', 'Considerable', 'High', 'Very high'];   /* the European avalanche danger scale */
+let cond = store.cond || null;
+async function fetchCond(force){
+  if(!COND_URL) return;
+  if(!force && cond && Date.now()-cond.got < 30*60e3) return;
+  try{ const d=await (await fetch(COND_URL+'?t='+Math.floor(Date.now()/3e5), {cache:'no-store'})).json();
+    if(d && d.t && Array.isArray(d.zones) && d.zones.length){ cond={got:Date.now(), t:d.t, zones:d.zones}; store.cond=cond; persist(); } }
+  catch(e){ console.warn('snow report unavailable', e && e.message); }
+  renderCond();
+}
+/* the zone for the area of today's plan; Avoriaz summit when the resorts publish none closer */
+function condZone(){ if(!cond || !cond.zones) return null; const want=COND_ZONE[DAY && DAY.sector] || 'Sommet du domaine';
+  return cond.zones.find(z=>z.zone===want) || cond.zones.find(z=>z.zone==='Sommet du domaine') || null; }
+function renderCond(){
+  const card=$('snowCard'); if(!card) return; const z=condZone();
+  if(!COND_URL || !z || z.snow_cm==null){ card.hidden=true; return; }
+  card.hidden=false;
+  $('snowDepth').textContent = units==='imp' ? Math.round(z.snow_cm/2.54)+' in' : z.snow_cm+' cm';
+  $('snowQual').textContent = z.snow_quality ? z.snow_quality+' snow' : 'Snow depth';
+  $('snowWhere').textContent = (COND_NAME[z.zone]||z.zone)+(z.alt_m ? ' · '+(units==='imp' ? Math.round(z.alt_m*3.281).toLocaleString('en-US')+' ft' : z.alt_m.toLocaleString('en-US')+' m') : '');
+  const a = z.avalanche>=1 && z.avalanche<=5 ? z.avalanche : 0;
+  $('avRow').hidden = !a; if(a){ $('avDot').className='avdot av'+a; $('avTxt').textContent='Avalanche risk '+a+'/5 · '+AV_WORD[a]; }
+  $('avNote').hidden = a < 3; if(a >= 3) $('avNote').textContent='Stay on open, marked runs today.';
+  const when=new Date(cond.t), sameDay = when.toDateString()===new Date().toDateString();
+  $('snowUpdated').textContent = 'read '+(sameDay ? '' : 'yesterday ')+when.getHours()+':'+String(when.getMinutes()).padStart(2,'0')+(Date.now()-cond.t > 3*3600e3 ? ' · out of date' : '');
+}
 const tUnit = c => units==='imp' ? Math.round(c*9/5+32)+'°F' : Math.round(c)+'°';
 const wUnit = k => units==='imp' ? Math.round(k*0.6214)+' mph' : Math.round(k)+' km/h';
 function wearFor(w){
@@ -2697,8 +2738,9 @@ function renderWx(){
   [['Wind', wUnit(n.wind_speed_10m)+(d.wind_gusts_10m_max?' (gusts '+wUnit(d.wind_gusts_10m_max)+')':'')], ['New snow', (d.snowfall_sum||0)>0 ? (units==='imp'?(d.snowfall_sum/2.54).toFixed(1)+' in':Math.round(d.snowfall_sum)+' cm') : 'none'], ['UV', Math.round(d.uv_index_max||0)]]
     .forEach(([k,v])=>{ const s=document.createElement('span'); s.textContent=k+': '+v; row.appendChild(s); });
   const ul=$('wearList'); ul.textContent=''; wearFor(wx).forEach(t=>{ const li=document.createElement('li'); li.textContent=t; ul.appendChild(li); });
+  renderCond();
 }
-function openToday(){ renderWx(); renderLifts(); $('todaySheet').hidden=false; fetchWx(false); fetchLifts(false); }
+function openToday(){ renderWx(); renderLifts(); renderCond(); $('todaySheet').hidden=false; fetchWx(false); fetchLifts(false); fetchCond(false); }
 $('liftsPill').onclick=liftCheck;
 /* the Lifts button: opens the lift list, plays the clip, then the guide reads the status. Every tap. */
 async function liftCheck(){
@@ -2721,14 +2763,14 @@ async function liftCheck(){
 }
 $('closeToday').onclick=()=>{ $('todaySheet').hidden=true; };
 $('todaySheet').onclick=e=>{ if(e.target.id==='todaySheet') $('todaySheet').hidden=true; };
-$('todayRefresh').onclick=()=>{ fetchWx(true); fetchLifts(true); };
+$('todayRefresh').onclick=()=>{ fetchWx(true); fetchLifts(true); fetchCond(true); };
 /* while the app is open: lifts and slopes every 15 minutes (8:00 to 18:00), weather every 30; and right away
    when the app comes back on screen, so a phone out of a pocket never shows an old check for long */
-document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible'){ fetchWx(false); fetchLifts(false); } });
-setInterval(()=>{ if(document.visibilityState!=='visible') return; const h=new Date().getHours(); if(h>=8 && h<18) fetchLifts(false); fetchWx(false); }, 5*60e3);
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible'){ fetchWx(false); fetchLifts(false); fetchCond(false); } });
+setInterval(()=>{ if(document.visibilityState!=='visible') return; const h=new Date().getHours(); if(h>=8 && h<18) fetchLifts(false); fetchWx(false); fetchCond(false); }, 5*60e3);
 /* back on wifi or signal: check right away (if the last check is 10+ minutes old) */
 addEventListener('online', ()=>{ if(!liftStat || Date.now()-liftStat.t > 10*60e3) fetchLifts(true); });
-renderWx(); renderLifts(); fetchWx(false); fetchLifts(false);
+renderWx(); renderLifts(); renderCond(); fetchWx(false); fetchLifts(false); fetchCond(false);
 
 /* ---------- Plan from here: route from where you are back into the plan, on the phone ---------- */
 const DCOL={nov:'green',eas:'blue',int:'red',adv:'black',exp:'black'};
