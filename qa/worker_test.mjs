@@ -34,6 +34,8 @@ for (const f of ['intermaps-preopen.json', 'intermaps.json']) {
   const text = fs.readFileSync(path.join(ROOT, 'qa/fixtures', f), 'utf8');
   const want = (JSON.parse(text).lifts || []).map(x => [String(x.popup.oid), x.popup.title]), got = C.feedLifts(text);
   result(`lifts read from the raw feed text match the parsed feed (${f})`, want.length > 0 && same(got, want), `${got.length} of ${want.length}`);
+  const cut = text.indexOf('"slopes":[');   // the Worker stops downloading the feed here
+  result(`the same lifts are read from the start of the feed alone (${f})`, cut > 0 && same(C.feedLifts(text.slice(0, cut + 10)), want), `first ${cut + 10} of ${text.length} characters`);
 }
 const feed = C.feedLifts(fs.readFileSync(path.join(ROOT, 'qa/fixtures/intermaps-preopen.json'), 'utf8'));
 const ids = Object.fromEntries(feed.map(([oid, title]) => [title, oid])), h = C.matchHours(rows, feed);
