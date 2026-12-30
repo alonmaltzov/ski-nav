@@ -4,7 +4,7 @@
 // which deploys the same two files through the Cloudflare connector.
 {
   "name": "ski-paz-snow",
-  "main": "index.mjs",
+  "main": "index.mjs",          // plus conditions.mjs (the reader) and trim.mjs (cuts pages down before parsing)
   "compatibility_date": "2026-12-29",
   "workers_dev": true,
   "preview_urls": false,

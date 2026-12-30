@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as C from '../worker/conditions.mjs';
+import { zonesPart, itemsPart, part } from '../worker/trim.mjs';
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const OUT = path.join(process.env.QA_OUT || path.join(ROOT, 'qa-out'), 'worker'); fs.mkdirSync(OUT, { recursive: true });
 const lines = [], fails = [];
@@ -26,9 +27,16 @@ result('an empty page is refused', C.problems(C.parse('<html></html>')).length >
 const broken = page.replace('data-snowflake-live="zone-snow-accumulation">167 cm', 'data-snowflake-live="zone-snow-accumulation">');
 result('a page with a missing depth is refused', C.problems(C.parse(broken)).some(x => x.includes('snow depth')), C.problems(C.parse(broken)));
 
+// the Worker parses only the part of the page that holds the zones: same result, a fraction of the text
+const big = '<html><head>' + 'x'.repeat(200000) + '</head><body>' + page + 'y'.repeat(80000) + '</body></html>';
+result('the cut-down live page reads the same zones', same(C.parse(zonesPart(big)), zones) && zonesPart(big).length < big.length / 5, `${zonesPart(big).length} of ${big.length} characters`);
+result('a page without the landmarks is used whole', part('abc', 'q', 'q', 0, 10) === 'abc' && zonesPart('<html></html>') === '<html></html>');
 const rows = C.pageHours('<ul><li class="item" data-color=""><span class="title">Td6 prolays</span><div class="horaires"><span>09:30</span> - <span>17:00</span></div><span class="status prepare">Coming soon</span></li>'
   + '<li class="item"><span class="title">Tk arare1</span><div class="horaires"><span>09:00</span> - <span>16:00</span></div></li>'
   + '<li class="item" data-color="blue"><span class="title">Blanchots</span><div class="horaires"></div><span class="status prepare">Coming soon</span></li></ul>');
+const list = '<ul><li class="item"><span class="title">Tk arare1</span><div class="horaires"><span>09:00</span> - <span>16:00</span></div></li><li class="item"><span class="title">Td6 prolays</span><div class="horaires"><span>09:30</span> - <span>17:00</span></div></li></ul>';
+const bigList = 'x'.repeat(150000) + list + 'y'.repeat(150000);
+result('the cut-down resort page reads the same timetables', same(C.pageHours(itemsPart(bigList)), C.pageHours(bigList)) && C.pageHours(itemsPart(bigList)).length === 2 && itemsPart(bigList).length < 30000, itemsPart(bigList).length);
 result('lift timetables are read, runs without hours are skipped', same(rows, [['Td6 prolays', '09:30', '17:00'], ['Tk arare1', '09:00', '16:00']]), rows);
 for (const f of ['intermaps-preopen.json', 'intermaps.json']) {
   const text = fs.readFileSync(path.join(ROOT, 'qa/fixtures', f), 'utf8');
