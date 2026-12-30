@@ -5,9 +5,11 @@
 //    (the app labels it out of date after a few hours).
 //  - Lift opening hours change rarely: they are read once a day from 5:00 Avoriaz time, then matched to the live
 //    lift feed.
-//  - The free plan allows 10 ms of CPU per run and one 360 KB page costs 3 to 4 ms, so every run reads one page:
-//    the snow report at :07 and :37, one lift-hours step at :17, :27, :47 and :57 until the day's hours are in.
+//  - The free plan allows 10 ms of CPU per run, so every run does one small job: the snow report at :07 and :37,
+//    one lift-hours step at :17, :27, :47 and :57 until the day's hours are in. Pages are cut down to the part
+//    that is read (trim.mjs) before any parsing.
 import { URL_LIVE, HOURS_PAGES, HOURS_URL, LIFT_FEED, parse, problems, pageHours, feedLifts, matchHours, parisDay, parisHour } from './conditions.mjs';
+import { zonesPart, itemsPart } from './trim.mjs';
 
 const UA = 'Mozilla/5.0 (compatible; Ski-Paz private trip app; +https://github.com/alonmaltzov/ski-nav)';
 const log = (msg, extra) => console.log(JSON.stringify({ msg, ...extra }));
@@ -35,7 +37,7 @@ async function getUntil(url, marker) {
 /** The snow report: zones from the live page, with the lift hours already known. */
 async function readReport(env) {
   const now = Date.now();
-  const zones = parse(await get(URL_LIVE)), bad = problems(zones);
+  const zones = parse(zonesPart(await get(URL_LIVE))), bad = problems(zones);
   if (bad.length) { log('not publishing', { problems: bad }); return false; }
   const prev = (await env.SNOW.get('report', 'json')) || {};
   await env.SNOW.put('report', JSON.stringify({ t: now, source: URL_LIVE, zones, hours: prev.hours || {}, hours_day: prev.hours_day || '' }));
@@ -43,7 +45,7 @@ async function readReport(env) {
   return true;
 }
 
-/** One step of the daily lift-hours read: one resort page, or the final match against the lift feed. */
+/** One step of the daily lift-hours read: one resort page, then the lift feed's lift list, then the match. */
 async function hoursStep(env) {
   const now = Date.now(), today = parisDay(now);
   const prev = await env.SNOW.get('report', 'json');
@@ -53,9 +55,10 @@ async function hoursStep(env) {
   if (work.tries >= 8) return;                                        // gave up for today, yesterday's hours stay
   let done = null;
   try {
-    if (work.i < HOURS_PAGES.length) { work.rows.push(...pageHours(await get(HOURS_URL(HOURS_PAGES[work.i])))); work.i++; }
+    if (work.i < HOURS_PAGES.length) { work.rows.push(...pageHours(itemsPart(await get(HOURS_URL(HOURS_PAGES[work.i]))))); work.i++; }
+    else if (!work.lifts) work.lifts = feedLifts(await getUntil(LIFT_FEED, '"slopes":['));
     else {
-      const hours = matchHours(work.rows, feedLifts(await getUntil(LIFT_FEED, '"slopes":['))), n = Object.keys(hours).length;
+      const hours = matchHours(work.rows, work.lifts), n = Object.keys(hours).length;
       if (n < 40) throw new Error(`only ${n} lifts with hours`);
       done = hours;
     }
@@ -65,7 +68,7 @@ async function hoursStep(env) {
     const cur = (await env.SNOW.get('report', 'json')) || prev;        // keep whatever snow report is newest
     await env.SNOW.put('report', JSON.stringify({ ...cur, hours: done, hours_day: today }));
     log('lift hours read', { lifts: Object.keys(done).length, day: today });
-  } else log('lift hours step', { pages_read: work.i, rows: work.rows.length });
+  } else log('lift hours step', { pages_read: work.i, rows: work.rows.length, feed_lifts: (work.lifts || []).length });
 }
 
 let bootTried = 0;   // per-isolate throttle for the empty-store read below, not request state
