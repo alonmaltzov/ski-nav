@@ -1,0 +1,4 @@
+[runner] existing pairs pick: none
+[runner] watch runtime=com.apple.CoreSimulator.SimRuntime.watchOS-26-2 type=com.apple.CoreSimulator.SimDeviceType.Apple-Watch-Series-6-40mm
+33568B0A-EFF1-4A5B-B3CC-248E05CFBD9D
+[runner] moving route started

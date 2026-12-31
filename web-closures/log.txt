@@ -1,0 +1,21 @@
+[web] QA RESULT {"check": "lift logic runs on Avoriaz time with the phone on New York time", "ok": true, "detail": "app 480, Avoriaz 480, phone 120 (minutes of the day)"}
+[web] QA RESULT {"check": "9:20: a lift that opens at 9:30 reads \"Opens 9:30\", whatever the feed says", "ok": true, "detail": "Proclou chair=Opens 9:30"}
+[web] QA RESULT {"check": "9:20: a lift without published hours reads \"Not open yet\"", "ok": true, "detail": "Prolays chair=Not open yet"}
+[web] QA RESULT {"check": "9:20: nothing counts as shut", "ok": true, "detail": "['2 not open yet on today\u2019s plan', '& lifts']"}
+[web] QA RESULT {"check": "9:20: neither is closed for the plan", "ok": true, "detail": "[False, False]"}
+[web] QA RESULT {"check": "9:35: still inside the 10 minutes after opening", "ok": true, "detail": "[False, False]"}
+[web] QA RESULT {"check": "9:41: both are judged now: one closed, one opening soon", "ok": true, "detail": "[[True, True], 'Proclou chair=Closed', 'Prolays chair=Opening soon', '1 closed \u00b7 1 opening soon on today\u2019s plan']"}
+[web] QA RESULT {"check": "not tracking: the plan is left alone", "ok": true, "detail": "None"}
+[web] QA RESULT {"check": "everything open: no change", "ok": true, "detail": "None"}
+[web] QA RESULT {"check": "a closure far ahead in the plan changes nothing yet", "ok": true, "detail": "['Grandes Combes chair', 13, None]"}
+[web] QA RESULT {"check": "before its opening time a closed lift does not change the plan", "ok": true, "detail": "None"}
+[web] QA RESULT {"check": "a closed lift in the next steps: the plan updates itself", "ok": true, "detail": "{'dropped': 2, 'routed': 3, 'names': ['Prolays chair']}"}
+[web] QA RESULT {"check": "nothing closed is left in the next four steps", "ok": true, "detail": "[['run:Les Tannes', False], ['run:Traverse', False], ['run:Traverse', False], ['lift:Lindarets chair', False]]"}
+[web] QA RESULT {"check": "the new plan is one connected line to the finish", "ok": true, "detail": "largest gap 52 m"}
+[web] QA RESULT {"check": "only the part around the closure changed", "ok": true, "detail": "2 steps dropped, 3 added, 80 steps (was 79)"}
+[web] QA RESULT {"check": "it says what changed", "ok": true, "detail": "['Plan updated: Prolays chair is not open. Next: Les Tannes (red).', 'Plan updated 11:00: Prolays chair is not open. Plan from here goes around what isn\u2019t open.']"}
+[web] QA RESULT {"check": "the watch and lock screen get the new plan", "ok": true, "detail": "['step', 'plan']"}
+[web] QA RESULT {"check": "asking again changes nothing more", "ok": true, "detail": "None"}
+[web] QA RESULT {"check": "a late link lift with most of the day behind it: the plan is kept and you are told", "ok": true, "detail": "[{'k': 3, 'name': 'Chaux Fleurie chair'}, 'Chaux Fleurie chair is not open and most of today\u2019s plan is behind it. The plan is unchanged: check again in a bit, or pick another day.']"}
+[web] QA RESULT {"check": "no page errors", "ok": true, "detail": "[]"}
+[web] QA DONE

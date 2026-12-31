@@ -1,0 +1,12 @@
+[web] QA RESULT {"check": "older saves: each day\u2019s trail moved to its own key", "ok": true, "detail": "[500, 500]"}
+[web] QA RESULT {"check": "an earlier day still shows its trail", "ok": true, "detail": "500"}
+[web] QA RESULT {"check": "the main record no longer carries trails, totals kept", "ok": true, "detail": "0 trails inside, metres [5000, 6000]"}
+[web] QA RESULT {"check": "tracking starts through the app bridge", "ok": true, "detail": ""}
+[web] QA RESULT {"check": "catching up 3,600 fixes saves a handful of times, not hundreds", "ok": true, "detail": "16 saves, 1084 ms in all, longest stall 404 ms"}
+[web] QA RESULT {"check": "catch-up never rewrites earlier days", "ok": true, "detail": "[]"}
+[web] QA RESULT {"check": "the caught-up day is complete", "ok": true, "detail": "2014 trail points, 12.2 km"}
+[web] QA RESULT {"check": "30 live fixes: at most a few saves", "ok": true, "detail": "0"}
+[web] QA RESULT {"check": "locking or leaving the app saves right away", "ok": true, "detail": "1"}
+[web] QA RESULT {"check": "after a reload the trail and km are back", "ok": true, "detail": "{'n': 2040, 'd': 12499} -> {'n': 2040, 'd': 12499}"}
+[web] QA RESULT {"check": "Clear tracking history removes every saved trail", "ok": true, "detail": "[]"}
+[web] QA DONE

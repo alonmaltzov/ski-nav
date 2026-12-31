@@ -1,0 +1,27 @@
+[web] QA RESULT {"check": "before opening: the card says the lifts are not open yet", "ok": true, "detail": "Lifts not open yet"}
+[web] QA RESULT {"check": "before opening: it counts what is set to open today", "ok": true, "detail": "37 on today\u2019s plan set to open \u00b7 5 closed today."}
+[web] QA RESULT {"check": "before opening: only what stays closed today is listed up front", "ok": true, "detail": "['Closed', 'Closed', 'Closed', 'Closed', 'Closed']"}
+[web] QA RESULT {"check": "the guide says the same", "ok": true, "detail": "The lifts aren\u2019t open yet. 117 are set to open."}
+[web] QA RESULT {"check": "weather shows what the forecast returned", "ok": true, "detail": "{'t': '-4\u00b0', 'r': 'High -1\u00b0 \u00b7 low -7\u00b0 \u00b7 feels like -8\u00b0'}"}
+[web] QA RESULT {"check": "the home button does not call it shut", "ok": true, "detail": " \u00b7 not open"}
+[web] QA RESULT {"check": "running: closed and opening soon are counted apart", "ok": true, "detail": "1 closed \u00b7 1 opening soon on today\u2019s plan"}
+[web] QA RESULT {"check": "the home button counts what is shut", "ok": true, "detail": "1 shut"}
+[web] QA RESULT {"check": "both are listed up front with their own label", "ok": true, "detail": "['Closed', 'Opening soon']"}
+[web] QA RESULT {"check": "only opening soon: not called shut", "ok": true, "detail": "['1 opening soon on today\u2019s plan', '1 opening']"}
+[web] QA RESULT {"check": "a check older than an hour is labelled out of date", "ok": true, "detail": "checked 5:50 \u00b7 out of date"}
+[web] QA RESULT {"check": "back on screen with an old check: lifts are re-read right away", "ok": true, "detail": "3 -> 4 reads, checked 7:00"}
+[web] QA RESULT {"check": "a fresh check is not repeated", "ok": true, "detail": "4 -> 4"}
+[web] QA RESULT {"check": "16 minutes old counts as old", "ok": true, "detail": "4 -> 5"}
+[web] QA RESULT {"check": "snow report: depth, quality and place for an Avoriaz day", "ok": true, "detail": "{'hidden': False, 'depth': '167 cm', 'qual': 'Hard snow', 'where': 'Avoriaz summit \u00b7 2,200 m', 'av': 'Avalanche risk 2/5 \u00b7 Moderate', 'dot': 'avdot av2', 'note': '', 'upd': 'read 7:00'}"}
+[web] QA RESULT {"check": "snow report: avalanche risk with its level name", "ok": true, "detail": "['Avalanche risk 2/5 \u00b7 Moderate', 'avdot av2', '']"}
+[web] QA RESULT {"check": "snow report: says when it was read", "ok": true, "detail": "read 7:00"}
+[web] QA RESULT {"check": "snow report: a Swiss day shows the Swiss zone", "ok": true, "detail": "{'hidden': False, 'depth': '122 cm', 'qual': 'Fresh snow', 'where': 'Les Crosets, Planachaux \u00b7 2,050 m', 'av': 'Avalanche risk 2/5 \u00b7 Moderate', 'dot': 'avdot av2', 'note': '', 'upd': 'read 7:00'}"}
+[web] QA RESULT {"check": "snow report: risk 3 and up adds the warning", "ok": true, "detail": "['Avalanche risk 3/5 \u00b7 Considerable', 'Stay on open, marked runs today.']"}
+[web] QA RESULT {"check": "snow report: a report the feed has not refreshed for hours is labelled", "ok": true, "detail": "read 3:00 \u00b7 out of date"}
+[web] QA RESULT {"check": "two copies: the fresher one is shown", "ok": true, "detail": "['170 cm', 'read 7:00']"}
+[web] QA RESULT {"check": "two copies: opening hours come from the copy that has them", "ok": true, "detail": "{'58662': ['09:00', '16:45']}"}
+[web] QA RESULT {"check": "two copies: with the Worker down the GitHub copy is shown", "ok": true, "detail": "['167 cm', 'read 7:00']"}
+[web] QA RESULT {"check": "two copies: with the GitHub copy down the Worker is shown", "ok": true, "detail": "['171 cm', 'read 7:00']"}
+[web] QA RESULT {"check": "two copies: with both down the last report stays on the card", "ok": true, "detail": "[False, '171 cm']"}
+[web] QA RESULT {"check": "no page errors", "ok": true, "detail": "[]"}
+[web] QA DONE

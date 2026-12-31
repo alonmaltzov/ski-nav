@@ -1,0 +1,19 @@
+[web] QA RESULT {"check":"all five zones are read","ok":true,"detail":"[\"Champéry\",\"Chatel - sommet\",\"Chatel - station\",\"Planachaux\",\"Sommet du domaine\"]"}
+[web] QA RESULT {"check":"Avoriaz summit: depth, quality, risk, altitude","ok":true,"detail":"{\"zone\":\"Sommet du domaine\",\"alt_m\":2200,\"temp_am\":-1,\"temp_pm\":-1,\"sky_am\":\"cloud\",\"sky_pm\":\"sun\",\"snow_cm\":167,\"snow_quality\":\"Hard\",\"avalanche\":2}"}
+[web] QA RESULT {"check":"Avoriaz summit: morning and afternoon weather","ok":true,"detail":"{\"zone\":\"Sommet du domaine\",\"alt_m\":2200,\"temp_am\":-1,\"temp_pm\":-1,\"sky_am\":\"cloud\",\"sky_pm\":\"sun\",\"snow_cm\":167,\"snow_quality\":\"Hard\",\"avalanche\":2}"}
+[web] QA RESULT {"check":"Swiss side (Planachaux)","ok":true,"detail":"{\"zone\":\"Planachaux\",\"alt_m\":2050,\"temp_am\":0,\"temp_pm\":0,\"sky_am\":\"\",\"sky_pm\":\"\",\"snow_cm\":122,\"snow_quality\":\"Fresh\",\"avalanche\":2}"}
+[web] QA RESULT {"check":"Châtel summit","ok":true,"detail":"{\"zone\":\"Chatel - sommet\",\"alt_m\":2200,\"temp_am\":0,\"temp_pm\":1,\"sky_am\":\"cloud\",\"sky_pm\":\"sun\",\"snow_cm\":130,\"snow_quality\":\"Wet\",\"avalanche\":2}"}
+[web] QA RESULT {"check":"this read would be published","ok":true,"detail":"[]"}
+[web] QA RESULT {"check":"an empty page is refused","ok":true,"detail":"[\"only 0 zones found\",\"Avoriaz summit zone missing\"]"}
+[web] QA RESULT {"check":"a page with a missing depth is refused","ok":true,"detail":"[\"Sommet du domaine: snow depth null\"]"}
+[web] QA RESULT {"check":"the cut-down live page reads the same zones","ok":true,"detail":"18384 of 295012 characters"}
+[web] QA RESULT {"check":"a page without the landmarks is used whole","ok":true,"detail":""}
+[web] QA RESULT {"check":"the cut-down resort page reads the same timetables","ok":true,"detail":"20125"}
+[web] QA RESULT {"check":"lift timetables are read, runs without hours are skipped","ok":true,"detail":"[[\"Td6 prolays\",\"09:30\",\"17:00\"],[\"Tk arare1\",\"09:00\",\"16:00\"]]"}
+[web] QA RESULT {"check":"lifts read from the raw feed text match the parsed feed (intermaps-preopen.json)","ok":true,"detail":"182 of 182"}
+[web] QA RESULT {"check":"the same lifts are read from the start of the feed alone (intermaps-preopen.json)","ok":true,"detail":"first 17563 of 51411 characters"}
+[web] QA RESULT {"check":"lifts read from the raw feed text match the parsed feed (intermaps.json)","ok":true,"detail":"182 of 182"}
+[web] QA RESULT {"check":"the same lifts are read from the start of the feed alone (intermaps.json)","ok":true,"detail":"first 20019 of 53051 characters"}
+[web] QA RESULT {"check":"hours land on the right lifts in the live feed","ok":true,"detail":"{\"58666\":[\"09:00\",\"16:00\"],\"58733\":[\"09:30\",\"17:00\"]}"}
+[web] QA RESULT {"check":"the day and hour are read on Avoriaz time","ok":true,"detail":"[\"2027-01-18\",0,5]"}
+[web] QA DONE
